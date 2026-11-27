@@ -63,41 +63,49 @@ service cloud.firestore {
     }
 
     function adminDocActive(docData) {
-      return docData.get('active', true) != false;
+      return docData != null && docData.get('active', true) != false;
     }
 
     function adminDocRole(docData) {
-      return docData.get('role', '');
+      return (docData != null && docData.get('role', '') is string)
+        ? docData.get('role', '').upper().trim()
+        : '';
+    }
+
+    function isSuperAdminDoc(docData) {
+      return adminDocActive(docData) &&
+        adminDocRole(docData) in ['SUPER_ADMIN', 'SUPER ADMIN', 'OWNER'];
+    }
+
+    function isManagerAdminDoc(docData) {
+      return adminDocActive(docData) &&
+        !(adminDocRole(docData) in ['BILLING_STAFF', 'CASHIER']);
     }
 
     function isSuperAdmin() {
       return isMasterAdmin() || (
         isVerifiedUser() && (
           (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-           adminDocRole(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) == 'SUPER_ADMIN' &&
-           adminDocActive(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)) ||
+           isSuperAdminDoc(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)) ||
           (exists(/databases/$(database)/documents/admins/$(callerEmailLower())) &&
-           adminDocRole(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data) == 'SUPER_ADMIN' &&
-           adminDocActive(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data))
+           isSuperAdminDoc(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data))
         )
       );
     }
 
     function isStoreManager() {
-      return isSuperAdmin() || (
+      return isMasterAdmin() || (
         isVerifiedUser() && (
           (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-           adminDocRole(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data) in ['SUPER_ADMIN', 'ADMIN', 'STORE_MANAGER', 'MANAGER', 'EDITOR'] &&
-           adminDocActive(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)) ||
+           isManagerAdminDoc(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)) ||
           (exists(/databases/$(database)/documents/admins/$(callerEmailLower())) &&
-           adminDocRole(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data) in ['SUPER_ADMIN', 'ADMIN', 'STORE_MANAGER', 'MANAGER', 'EDITOR'] &&
-           adminDocActive(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data))
+           isManagerAdminDoc(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data))
         )
       );
     }
 
     function isStaff() {
-      return isStoreManager() || (
+      return isMasterAdmin() || (
         isVerifiedUser() && (
           (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
            adminDocActive(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)) ||
@@ -141,8 +149,8 @@ service cloud.firestore {
         (!('visible' in data) || data.visible == null || data.visible is bool) &&
         (!('isLiveInventory' in data) || data.isLiveInventory == null || data.isLiveInventory is bool) &&
         (!('dataSource' in data) || data.dataSource == null || (data.dataSource is string && data.dataSource.size() <= 64)) &&
-        (!('createdAt' in data) || data.createdAt == null || (data.createdAt is string && data.createdAt.size() <= 64)) &&
-        (!('updatedAt' in data) || data.updatedAt == null || (data.updatedAt is string && data.updatedAt.size() <= 64));
+        (!('createdAt' in data) || data.createdAt == null || data.createdAt is timestamp || (data.createdAt is string && data.createdAt.size() <= 64)) &&
+        (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
     function isValidProductCreate(data) {
@@ -697,7 +705,7 @@ service cloud.firestore {
             isMasterAdmin() || (
               exists(/databases/$(database)/documents/admins/$(callerEmailLower())) &&
               adminDocActive(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data) &&
-              incoming().role == adminDocRole(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data) &&
+              incoming().role.upper().trim() == adminDocRole(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data) &&
               (!('active' in incoming()) || incoming().active == true)
             )
           )
@@ -709,10 +717,10 @@ service cloud.firestore {
           isVerifiedUser() &&
           (request.auth.uid == id || callerEmailLower() == id) &&
           incoming().email.lower() == callerEmailLower() &&
-          incoming().role == adminDocRole(existing()) &&
+          incoming().role.upper().trim() == adminDocRole(existing()) &&
           adminDocActive(existing()) &&
           (!('active' in incoming()) || incoming().active == true) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'authProvider', 'lastLogin', 'note', 'active'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'authProvider', 'lastLogin', 'note', 'active', 'email'])
         )
       );
       allow delete: if isSuperAdmin() && isValidAdminDocId(id);

@@ -116,7 +116,7 @@ export function handleFirestoreError(
   if (code.includes('permission-denied') || rawMessage.toLowerCase().includes('permission')) {
     lastFirestoreErrorMessage = !auth.currentUser || auth.currentUser.isAnonymous
       ? 'Admin sign-in expired or missing. Please sign in with your authorized Google account.'
-      : 'Permission denied by database security rules. Ensure your account is authorized and active.';
+      : `Permission denied by database security rules for ${auth.currentUser.email || 'current account'}. Ensure your account is authorized and active.`;
   } else if (code.includes('deadline-exceeded') || rawMessage.toLowerCase().includes('timed out')) {
     lastFirestoreErrorMessage = rawMessage || 'Database save timed out. Please check your internet connection or try smaller images.';
   } else if (rawMessage.toLowerCase().includes('exceeds') || rawMessage.toLowerCase().includes('1048576') || rawMessage.toLowerCase().includes('too large')) {
@@ -825,12 +825,11 @@ export const saveProductToFirestore = async (
     return false;
   }
 
-  // Commit to Firestore in a single round-trip: direct setDoc for new products, updateDoc (replacing sizeStock cleanly) for existing products
+  // Commit to Firestore: use setDoc directly only when explicitly creating a new product; otherwise prefer updateDoc with not-found fallback
   const nowIso = new Date().toISOString();
-  const existsInMemory = liveProductsMemory.some((p) => p.id === cleanProduct.id);
-  const shouldCreateDirectly = Boolean(options?.isNew) || !existsInMemory;
+  const shouldCreateDirectly = Boolean(options?.isNew);
 
-  try {
+  const commitProductWrite = async () => {
     const productRef = doc(db, PRODUCTS_COLLECTION, cleanProduct.id);
     if (shouldCreateDirectly) {
       await withWriteTimeout(
@@ -868,6 +867,26 @@ export const saveProductToFirestore = async (
         } else {
           throw updateErr;
         }
+      }
+    }
+  };
+
+  try {
+    try {
+      await commitProductWrite();
+    } catch (firstErr: any) {
+      const firstCode = String(firstErr?.code || '').toLowerCase();
+      const firstMsg = String(firstErr?.message || '').toLowerCase();
+      const isPermErr = firstCode.includes('permission-denied') || firstMsg.includes('permission');
+      if (isPermErr && auth.currentUser && !auth.currentUser.isAnonymous && auth.currentUser.email) {
+        // Refresh auth token and ensure UID/email admin doc is synced before retrying once
+        try {
+          await auth.currentUser.getIdToken(true);
+          await syncAdminUserUid(auth.currentUser.uid, auth.currentUser.email);
+        } catch (_) {}
+        await commitProductWrite();
+      } else {
+        throw firstErr;
       }
     }
   } catch (err) {
