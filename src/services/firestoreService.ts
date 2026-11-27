@@ -677,7 +677,22 @@ export const updateProductStockInFirestore = async (
 
   try {
     const productRef = doc(db, PRODUCTS_COLLECTION, cleanId);
-    await withWriteTimeout(updateDoc(productRef, firestorePayload), 'Stock update');
+    try {
+      await withWriteTimeout(updateDoc(productRef, firestorePayload), 'Stock update');
+    } catch (firstErr: any) {
+      const firstCode = String(firstErr?.code || '').toLowerCase();
+      const firstMsg = String(firstErr?.message || '').toLowerCase();
+      const isPermErr = firstCode.includes('permission-denied') || firstMsg.includes('permission');
+      if (isPermErr && auth.currentUser && !auth.currentUser.isAnonymous && auth.currentUser.email) {
+        try {
+          await auth.currentUser.getIdToken(true);
+          await syncAdminUserUid(auth.currentUser.uid, auth.currentUser.email);
+        } catch (_) {}
+        await withWriteTimeout(updateDoc(productRef, firestorePayload), 'Stock update');
+      } else {
+        throw firstErr;
+      }
+    }
   } catch (err: any) {
     handleFirestoreError(err, OperationType.UPDATE, `${PRODUCTS_COLLECTION}/${cleanId}`);
     return false;
@@ -843,12 +858,25 @@ export const saveProductToFirestore = async (
       );
     } else {
       try {
+        // Avoid re-uploading large unchanged base64 image arrays on metadata/price/stock edits
+        const updatePayload: Record<string, any> = {
+          ...cleanProduct,
+          sizeStock: cleanProduct.sizeStock || {},
+          updatedAt: nowIso,
+        };
+        const existingMem = liveProductsMemory.find((p) => p.id === cleanProduct.id);
+        if (
+          existingMem &&
+          Array.isArray(existingMem.images) &&
+          Array.isArray(cleanProduct.images) &&
+          existingMem.images.length > 0 &&
+          existingMem.images.length === cleanProduct.images.length &&
+          existingMem.images.every((img, idx) => img === cleanProduct.images[idx])
+        ) {
+          delete updatePayload.images;
+        }
         await withWriteTimeout(
-          updateDoc(productRef, {
-            ...cleanProduct,
-            sizeStock: cleanProduct.sizeStock || {},
-            updatedAt: nowIso,
-          } as Record<string, any>),
+          updateDoc(productRef, updatePayload),
           'Update product'
         );
       } catch (updateErr: any) {
@@ -2483,12 +2511,22 @@ export const syncAdminUserUid = async (uid: string, email: string): Promise<void
     let existingName: string = cleanEmail.split('@')[0];
     let existingNote: string = '';
 
-    const emailSnap = await getDoc(doc(db, ADMINS_COLLECTION, cleanEmail));
-    if (emailSnap.exists()) {
-      const data = emailSnap.data();
-      existingRole = data.role;
-      existingName = data.name || existingName;
-      existingNote = data.note || '';
+    const [uidSnap, emailSnap] = await Promise.all([
+      getDoc(doc(db, ADMINS_COLLECTION, uid)).catch(() => null),
+      getDoc(doc(db, ADMINS_COLLECTION, cleanEmail)).catch(() => null),
+    ]);
+
+    const uidData = uidSnap?.exists() ? uidSnap.data() : null;
+    const emailData = emailSnap?.exists() ? emailSnap.data() : null;
+
+    if (emailData) {
+      existingRole = emailData.role || uidData?.role || null;
+      existingName = emailData.name || uidData?.name || existingName;
+      existingNote = emailData.note || uidData?.note || '';
+    } else if (uidData) {
+      existingRole = uidData.role || null;
+      existingName = uidData.name || existingName;
+      existingNote = uidData.note || '';
     } else {
       const snap = await getDocs(collection(db, ADMINS_COLLECTION));
       const match = snap.docs.find((d) => (d.data().email || '').toLowerCase().trim() === cleanEmail);
@@ -2505,6 +2543,22 @@ export const syncAdminUserUid = async (uid: string, email: string): Promise<void
     }
 
     if (existingRole) {
+      const normalizedRole = String(existingRole).toUpperCase().trim();
+      const uidAlreadySynced =
+        Boolean(uidData) &&
+        uidData?.active === true &&
+        String(uidData?.role || '').toUpperCase().trim() === normalizedRole &&
+        String(uidData?.email || '').toLowerCase().trim() === cleanEmail;
+      const emailAlreadySynced =
+        Boolean(emailData) &&
+        emailData?.active === true &&
+        String(emailData?.role || '').toUpperCase().trim() === normalizedRole &&
+        String(emailData?.email || '').toLowerCase().trim() === cleanEmail;
+
+      if (uidAlreadySynced && emailAlreadySynced) {
+        return;
+      }
+
       const syncedPayload: AdminUser = {
         id: uid,
         email: cleanEmail,
@@ -2516,10 +2570,12 @@ export const syncAdminUserUid = async (uid: string, email: string): Promise<void
         note: existingNote,
       };
 
-      // Set at UID
-      await setDoc(doc(db, ADMINS_COLLECTION, uid), syncedPayload, { merge: true });
-      // Set at email
-      await setDoc(doc(db, ADMINS_COLLECTION, cleanEmail), { ...syncedPayload, id: cleanEmail }, { merge: true });
+      if (!uidAlreadySynced) {
+        await setDoc(doc(db, ADMINS_COLLECTION, uid), syncedPayload, { merge: true });
+      }
+      if (!emailAlreadySynced) {
+        await setDoc(doc(db, ADMINS_COLLECTION, cleanEmail), { ...syncedPayload, id: cleanEmail }, { merge: true });
+      }
     }
   } catch (err) {
     console.info('[Firestore Notice] syncAdminUserUid:', err);

@@ -1895,7 +1895,7 @@ Thank you for choosing *OX - Outfit Xpert*!`;
           className={`fixed top-20 right-6 z-[100] text-white px-5 py-3 rounded-xl shadow-2xl font-mono text-xs flex items-center space-x-2 border max-w-md ${
             toastIsError
               ? 'bg-red-600 border-red-400'
-              : 'bg-emerald-600 border-emerald-400 animate-bounce'
+              : 'bg-emerald-600 border-emerald-400'
           }`}
         >
           {toastIsError ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle className="w-4 h-4 shrink-0" />}
