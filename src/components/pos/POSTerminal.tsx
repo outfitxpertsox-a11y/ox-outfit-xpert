@@ -63,6 +63,7 @@ import { GarmentStockManager } from './GarmentStockManager';
 import { BarcodeLabelPrinter } from './BarcodeLabelPrinter';
 import { SizeExchangeManager } from './SizeExchangeManager';
 import { StoreSettingsManager } from '../StoreSettingsManager';
+import { shareReceiptImageToWhatsApp } from '../../utils/receiptImageGenerator';
 
 interface POSTerminalProps {
   products: Product[];
@@ -140,6 +141,8 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
     customerPhone?: string;
     timestamp: string;
   } | null>(null);
+  const [isSendingBillImage, setIsSendingBillImage] = useState(false);
+  const [sendBillFeedback, setSendBillFeedback] = useState<string | null>(null);
 
   // Live real-time subscription to POS transactions
   useEffect(() => {
@@ -1250,6 +1253,13 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
               )}
             </div>
 
+            {/* Send Bill Image Feedback */}
+            {sendBillFeedback && (
+              <div className="px-3 py-2 bg-emerald-50 border border-emerald-200 rounded text-[11px] text-emerald-800 font-medium text-center">
+                {sendBillFeedback}
+              </div>
+            )}
+
             {/* Receipt Action Buttons */}
             <div className="grid grid-cols-3 gap-2 pt-2">
               <button
@@ -1260,64 +1270,41 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print Bill</span>
               </button>
-              {(() => {
-                const rawDigits = (completedTransaction.customerPhone || '').replace(/\D/g, '');
-                const trimmedLeadingZero =
-                  rawDigits.length === 11 && rawDigits.startsWith('0') ? rawDigits.slice(1) : rawDigits;
-                const waPhone =
-                  trimmedLeadingZero.length === 10 ? `91${trimmedLeadingZero}` : trimmedLeadingZero;
-
-                const lines: string[] = [
-                  `*${storeProfile.storeName || 'OX ATELIER'}*`,
-                  ...(storeProfile.tagline ? [storeProfile.tagline] : []),
-                  `Bill No: *${completedTransaction.billNumber}*`,
-                  `Date: ${completedTransaction.timestamp}`,
-                  ...(completedTransaction.customerName
-                    ? [`Customer: ${completedTransaction.customerName}`]
-                    : []),
-                  '',
-                  '*Items:*',
-                  ...completedTransaction.items.map(
-                    (it) =>
-                      `• ${it.product.name} (Size: ${it.selectedSize}) × ${it.quantity} — ₹${it.totalINR.toLocaleString('en-IN')}`
-                  ),
-                  '',
-                  ...(completedTransaction.discountINR > 0
-                    ? [
-                        `Subtotal: ₹${completedTransaction.subtotalINR.toLocaleString('en-IN')}`,
-                        `Discount: -₹${completedTransaction.discountINR.toLocaleString('en-IN')}`,
-                      ]
-                    : []),
-                  `*Total Paid: ₹${completedTransaction.totalINR.toLocaleString('en-IN')}*`,
-                  `Payment Mode: ${completedTransaction.paymentMethod}`,
-                  ...(storeProfile.returnExchangePolicy
-                    ? ['', `Policy: ${storeProfile.returnExchangePolicy}`]
-                    : []),
-                  ...(storeProfile.receiptFooter ? ['', storeProfile.receiptFooter] : []),
-                ];
-
-                const whatsappUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
-
-                return (
-                  <a
-                    href={whatsappUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="py-2.5 px-2 bg-[#25D366] border border-[#1fb857] hover:bg-[#1fb857] text-white rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer transition-colors"
-                    title={
-                      waPhone
-                        ? `Send bill on WhatsApp to +${waPhone}`
-                        : 'Share bill on WhatsApp'
-                    }
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    <span>Send Bill</span>
-                  </a>
-                );
-              })()}
               <button
                 type="button"
-                onClick={() => setCompletedTransaction(null)}
+                disabled={isSendingBillImage}
+                onClick={async () => {
+                  if (!completedTransaction || isSendingBillImage) return;
+                  setIsSendingBillImage(true);
+                  setSendBillFeedback(null);
+                  try {
+                    const result = await shareReceiptImageToWhatsApp(
+                      completedTransaction,
+                      storeProfile
+                    );
+                    if (result.message) {
+                      setSendBillFeedback(result.message);
+                    }
+                  } catch (err: any) {
+                    setSendBillFeedback(
+                      err?.message || 'Could not generate bill image. Please try again.'
+                    );
+                  } finally {
+                    setIsSendingBillImage(false);
+                  }
+                }}
+                className="py-2.5 px-2 bg-[#25D366] border border-[#1fb857] hover:bg-[#1fb857] disabled:opacity-60 text-white rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer transition-colors"
+                title="Generate bill image and open WhatsApp"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>{isSendingBillImage ? 'Sending...' : 'Send Bill'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSendBillFeedback(null);
+                  setCompletedTransaction(null);
+                }}
                 className="py-2.5 px-2 bg-black hover:bg-neutral-800 text-white rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer"
               >
                 <span>New Sale</span>

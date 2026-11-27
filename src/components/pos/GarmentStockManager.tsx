@@ -260,10 +260,11 @@ export const GarmentStockManager: React.FC<GarmentStockManagerProps> = ({
       const parsedSellingPrice = Number(editSellingPrice);
       const parsedCostPrice = editCostPrice ? Number(editCostPrice) : undefined;
 
-      await executeStockAdjustment({
+      const adjustedStock = Math.max(0, targetStock);
+      const adjustmentResult = await executeStockAdjustment({
         productId: selectedProduct.id,
         size: selectedSize,
-        newStock: Math.max(0, targetStock),
+        newStock: adjustedStock,
         reason: adjustmentReason.trim() || 'Physical inventory reconciliation',
         performedBy: cashierName,
         staffId: cashierUid || 'admin-01',
@@ -274,22 +275,32 @@ export const GarmentStockManager: React.FC<GarmentStockManagerProps> = ({
         newSizesList: selectedProduct.sizes,
       });
 
-      // Update product name, category, and subtitle if modified
+      // Update product name, category, and subtitle if modified (preserving the freshly adjusted stock)
       if (
         (editName.trim() && editName.trim() !== selectedProduct.name) ||
         (editCategory.trim() && editCategory.trim() !== selectedProduct.category) ||
         editSubtitle !== selectedProduct.subtitle
       ) {
-        await saveProductToFirestore({
+        const updatedSizeStock = {
+          ...(selectedProduct.sizeStock || {}),
+          [selectedSize]: adjustedStock,
+        };
+        const saved = await saveProductToFirestore({
           ...selectedProduct,
           name: editName.trim() || selectedProduct.name,
           category: (editCategory.trim() || selectedProduct.category) as any,
           subtitle: editSubtitle.trim() || selectedProduct.subtitle,
           retailPriceINR: parsedSellingPrice > 0 ? parsedSellingPrice : selectedProduct.retailPriceINR,
+          priceUSD: parsedSellingPrice > 0 ? parsedSellingPrice : selectedProduct.priceUSD,
           costPriceINR: parsedCostPrice ?? selectedProduct.costPriceINR,
           sku: editSku.trim() || selectedProduct.sku,
           barcode: editBarcode.trim() || selectedProduct.barcode,
+          stockCount: adjustmentResult.newTotalStock,
+          sizeStock: updatedSizeStock,
         });
+        if (!saved) {
+          throw new Error('Stock was adjusted, but saving updated product details failed.');
+        }
       }
 
       showToast(`Stock updated for ${selectedProduct.name} (Size: ${selectedSize})`);

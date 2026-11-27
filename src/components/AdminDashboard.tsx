@@ -703,6 +703,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore, c
             email: auth.currentUser.email,
             name: auth.currentUser.displayName || 'Primary Administrator',
             role: 'SUPER_ADMIN',
+            active: true,
             createdAt: new Date().toISOString(),
             lastLogin: new Date().toISOString(),
             note: 'Master Administrator Account',

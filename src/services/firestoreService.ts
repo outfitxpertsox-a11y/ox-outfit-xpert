@@ -710,12 +710,91 @@ export const updateProductStockInFirestore = async (
  * Preserves existing live images if local cache copy had stripped base64 photos,
  * and replaces sizeStock cleanly so removed size keys never linger.
  */
+const ALLOWED_PRODUCT_WRITE_KEYS = new Set<string>([
+  'id', 'name', 'subtitle', 'priceUSD', 'retailPriceINR', 'costPriceINR', 'price',
+  'category', 'images', 'description', 'details', 'fabric', 'fit', 'sizes', 'colors',
+  'isNewArrival', 'isBestSeller', 'isLimitedDrop', 'initialStock', 'stockCount',
+  'lowStockThreshold', 'sizeStock', 'featured', 'sku', 'barcode', 'taxRate', 'hsnCode',
+  'variants', 'subtitleOverride', 'active', 'visible', 'isLiveInventory', 'dataSource',
+  'tags', 'createdAt', 'updatedAt',
+]);
+
+const sanitizeProductForFirestoreWrite = (product: Product): Product => {
+  const cleaned = stripUndefinedDeep(product) as Record<string, any>;
+  const payload: Record<string, any> = {};
+
+  for (const [key, val] of Object.entries(cleaned)) {
+    if (!ALLOWED_PRODUCT_WRITE_KEYS.has(key)) continue;
+    payload[key] = val;
+  }
+
+  // Ensure required/bounded numeric fields are finite non-negative numbers
+  const clampNumber = (val: any, max: number, fallback?: number) => {
+    if (val === null || val === undefined || val === '') return fallback;
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(0, n));
+  };
+
+  payload.priceUSD = clampNumber(payload.priceUSD ?? payload.retailPriceINR ?? payload.price, 10000000, 0);
+  if ('retailPriceINR' in payload) {
+    const v = clampNumber(payload.retailPriceINR, 10000000);
+    if (v === undefined) delete payload.retailPriceINR;
+    else payload.retailPriceINR = v;
+  }
+  if ('costPriceINR' in payload) {
+    const v = clampNumber(payload.costPriceINR, 10000000);
+    if (v === undefined) delete payload.costPriceINR;
+    else payload.costPriceINR = v;
+  }
+  if ('price' in payload) {
+    const v = clampNumber(payload.price, 10000000);
+    if (v === undefined) delete payload.price;
+    else payload.price = v;
+  }
+  if ('stockCount' in payload) {
+    const v = clampNumber(payload.stockCount, 1000000);
+    if (v === undefined) delete payload.stockCount;
+    else payload.stockCount = v;
+  }
+  if ('initialStock' in payload) {
+    const v = clampNumber(payload.initialStock, 1000000);
+    if (v === undefined) delete payload.initialStock;
+    else payload.initialStock = v;
+  }
+  if ('lowStockThreshold' in payload) {
+    const v = clampNumber(payload.lowStockThreshold, 100000);
+    if (v === undefined) delete payload.lowStockThreshold;
+    else payload.lowStockThreshold = v;
+  }
+  if ('taxRate' in payload) {
+    const v = clampNumber(payload.taxRate, 100);
+    if (v === undefined) delete payload.taxRate;
+    else payload.taxRate = v;
+  }
+
+  if (typeof payload.name === 'string') {
+    payload.name = payload.name.trim().slice(0, 200);
+  }
+  if (typeof payload.category === 'string') {
+    payload.category = payload.category.trim().slice(0, 80);
+  }
+  if (typeof payload.subtitle === 'string') {
+    payload.subtitle = payload.subtitle.slice(0, 500);
+  }
+  if (Array.isArray(payload.images)) {
+    payload.images = payload.images.filter((img: any) => typeof img === 'string' && img.length > 0).slice(0, 20);
+  }
+
+  return payload as Product;
+};
+
 export const saveProductToFirestore = async (
   product: Product,
   options?: { isNew?: boolean }
 ): Promise<boolean> => {
   clearLastFirestoreError();
-  const cleanProduct: Product = stripUndefinedDeep(product);
+  const cleanProduct: Product = sanitizeProductForFirestoreWrite(product);
   if (!cleanProduct.id) {
     lastFirestoreErrorMessage = 'Product ID is required.';
     return false;
