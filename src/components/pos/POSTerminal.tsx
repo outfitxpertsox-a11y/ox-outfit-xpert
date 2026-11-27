@@ -30,6 +30,7 @@ import {
   LayoutDashboard,
   Boxes,
   Store,
+  MessageCircle,
 } from 'lucide-react';
 import {
   Product,
@@ -130,9 +131,13 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
   const [completedTransaction, setCompletedTransaction] = useState<{
     billNumber: string;
     totalINR: number;
+    subtotalINR: number;
+    discountINR: number;
     items: POSCartItem[];
     paymentMethod: string;
     changeDueINR?: number;
+    customerName?: string;
+    customerPhone?: string;
     timestamp: string;
   } | null>(null);
 
@@ -418,9 +423,13 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
       setCompletedTransaction({
         billNumber: result.billNumber,
         totalINR: finalPayableINR,
+        subtotalINR: rawSubtotalINR,
+        discountINR: totalDiscountINR,
         items: [...billItems],
         paymentMethod,
         changeDueINR: paymentMethod === 'CASH' ? changeDueINR : undefined,
+        customerName: customerName.trim() || undefined,
+        customerPhone: customerPhone.trim() || undefined,
         timestamp: new Date().toLocaleString('en-IN'),
       });
 
@@ -1251,17 +1260,61 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
                 <Printer className="w-3.5 h-3.5" />
                 <span>Print Bill</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCompletedTransaction(null);
-                  setActiveView('sales_register');
-                }}
-                className="py-2.5 px-2 bg-neutral-100 border border-neutral-300 hover:bg-neutral-200 text-neutral-800 rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer"
-              >
-                <Receipt className="w-3.5 h-3.5 text-neutral-500" />
-                <span>All Bills</span>
-              </button>
+              {(() => {
+                const rawDigits = (completedTransaction.customerPhone || '').replace(/\D/g, '');
+                const trimmedLeadingZero =
+                  rawDigits.length === 11 && rawDigits.startsWith('0') ? rawDigits.slice(1) : rawDigits;
+                const waPhone =
+                  trimmedLeadingZero.length === 10 ? `91${trimmedLeadingZero}` : trimmedLeadingZero;
+
+                const lines: string[] = [
+                  `*${storeProfile.storeName || 'OX ATELIER'}*`,
+                  ...(storeProfile.tagline ? [storeProfile.tagline] : []),
+                  `Bill No: *${completedTransaction.billNumber}*`,
+                  `Date: ${completedTransaction.timestamp}`,
+                  ...(completedTransaction.customerName
+                    ? [`Customer: ${completedTransaction.customerName}`]
+                    : []),
+                  '',
+                  '*Items:*',
+                  ...completedTransaction.items.map(
+                    (it) =>
+                      `• ${it.product.name} (Size: ${it.selectedSize}) × ${it.quantity} — ₹${it.totalINR.toLocaleString('en-IN')}`
+                  ),
+                  '',
+                  ...(completedTransaction.discountINR > 0
+                    ? [
+                        `Subtotal: ₹${completedTransaction.subtotalINR.toLocaleString('en-IN')}`,
+                        `Discount: -₹${completedTransaction.discountINR.toLocaleString('en-IN')}`,
+                      ]
+                    : []),
+                  `*Total Paid: ₹${completedTransaction.totalINR.toLocaleString('en-IN')}*`,
+                  `Payment Mode: ${completedTransaction.paymentMethod}`,
+                  ...(storeProfile.returnExchangePolicy
+                    ? ['', `Policy: ${storeProfile.returnExchangePolicy}`]
+                    : []),
+                  ...(storeProfile.receiptFooter ? ['', storeProfile.receiptFooter] : []),
+                ];
+
+                const whatsappUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(lines.join('\n'))}`;
+
+                return (
+                  <a
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="py-2.5 px-2 bg-[#25D366] border border-[#1fb857] hover:bg-[#1fb857] text-white rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer transition-colors"
+                    title={
+                      waPhone
+                        ? `Send bill on WhatsApp to +${waPhone}`
+                        : 'Share bill on WhatsApp'
+                    }
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Send Bill</span>
+                  </a>
+                );
+              })()}
               <button
                 type="button"
                 onClick={() => setCompletedTransaction(null)}
