@@ -1,0 +1,366 @@
+{
+  "entities": {
+    "products": {
+      "title": "Product",
+      "description": "Catalog items available for online and POS retail purchase",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subtitle": { "type": "string", "maxLength": 500 },
+        "priceUSD": { "type": "number" },
+        "retailPriceINR": { "type": "number" },
+        "costPriceINR": { "type": "number" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "images": { "type": "array" },
+        "description": { "type": "string", "maxLength": 20000 },
+        "details": { "type": "array" },
+        "fabric": { "type": "string", "maxLength": 200 },
+        "fit": { "type": "string", "maxLength": 100 },
+        "sizes": { "type": "array" },
+        "colors": { "type": "array" },
+        "isNewArrival": { "type": "boolean" },
+        "isBestSeller": { "type": "boolean" },
+        "isLimitedDrop": { "type": "boolean" },
+        "initialStock": { "type": "number" },
+        "stockCount": { "type": "number" },
+        "lowStockThreshold": { "type": "number" },
+        "sizeStock": { "type": "object" },
+        "featured": { "type": "boolean" },
+        "sku": { "type": "string", "maxLength": 80 },
+        "barcode": { "type": "string", "maxLength": 80 },
+        "taxRate": { "type": "number" },
+        "hsnCode": { "type": "string", "maxLength": 32 },
+        "variants": { "type": "array" },
+        "subtitleOverride": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "visible": { "type": "boolean" }
+      },
+      "required": ["id", "name", "priceUSD", "category", "images"]
+    },
+    "orders": {
+      "title": "Order",
+      "description": "Confidential customer purchase orders containing contact and shipping PII",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "shippingAddress": { "type": "string", "maxLength": 500 },
+        "city": { "type": "string", "maxLength": 100 },
+        "state": { "type": "string", "maxLength": 100 },
+        "postalCode": { "type": "string", "maxLength": 32 },
+        "country": { "type": "string", "maxLength": 100 },
+        "paymentMethod": { "type": "string", "maxLength": 120 },
+        "items": { "type": "array" },
+        "subtotal": { "type": "number" },
+        "shipping": { "type": "number" },
+        "total": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "date": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "status": {
+          "type": "string",
+          "enum": ["RECEIVED", "PENDING", "CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"]
+        },
+        "discountINR": { "type": "number" },
+        "comboDiscountINR": { "type": "number" },
+        "promoCode": { "type": "string", "maxLength": 64 },
+        "trackingId": { "type": "string", "maxLength": 120 },
+        "trackingUrl": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["orderId", "customerName", "items", "total"]
+    },
+    "order_tracking": {
+      "title": "Order Tracking Summary",
+      "description": "Non-PII public order tracking summary mirrored for order ID lookup without exposing PII",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": {
+          "type": "string",
+          "enum": ["RECEIVED", "PENDING", "CONFIRMED", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"]
+        },
+        "date": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "total": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 10 },
+        "city": { "type": "string", "maxLength": 100 },
+        "phoneLast4": { "type": "string", "maxLength": 4 },
+        "itemCount": { "type": "number" },
+        "itemNames": { "type": "array" },
+        "trackingId": { "type": "string", "maxLength": 120 },
+        "trackingUrl": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["orderId", "status", "total"]
+    },
+    "carts": {
+      "title": "Cart",
+      "description": "User shopping cart state",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "items": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["userId", "items"]
+    },
+    "wishlists": {
+      "title": "Wishlist",
+      "description": "User saved products",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "items": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["userId", "items"]
+    },
+    "categories": {
+      "title": "Category",
+      "description": "Store categories with images, aliases, and display metadata",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "slug": { "type": "string", "maxLength": 100 },
+        "image": { "type": "string", "maxLength": 900000 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "defaultSubtitle": { "type": "string", "maxLength": 300 },
+        "formerNames": { "type": "array" },
+        "formerSlugs": { "type": "array" }
+      },
+      "required": ["id", "name", "image"]
+    },
+    "hero": {
+      "title": "Hero Configuration",
+      "description": "Fullscreen homepage hero image and text settings",
+      "type": "object",
+      "properties": {
+        "imageUrl": { "type": "string", "maxLength": 900000 },
+        "title": { "type": "string", "maxLength": 200 },
+        "subtitle": { "type": "string", "maxLength": 400 },
+        "buttonText": { "type": "string", "maxLength": 80 },
+        "badgeText": { "type": "string", "maxLength": 80 }
+      },
+      "required": ["imageUrl", "title"]
+    },
+    "looks": {
+      "title": "Shop The Look Ensemble",
+      "description": "Curated paired outfit combinations (shirt and trouser) with combo discounts",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "imageUrl": { "type": "string", "maxLength": 900000 },
+        "shirtProductId": { "type": "string", "maxLength": 128 },
+        "trouserProductId": { "type": "string", "maxLength": 128 },
+        "displayOrder": { "type": "number" },
+        "visible": { "type": "boolean" },
+        "allowItemChange": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "imageUrl", "shirtProductId", "trouserProductId"]
+    },
+    "reviews": {
+      "title": "Customer Review",
+      "description": "Customer product reviews and ratings",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 200 },
+        "productImage": { "type": "string", "maxLength": 2000 },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "email": { "type": "string", "maxLength": 200 },
+        "rating": { "type": "number" },
+        "headline": { "type": "string", "maxLength": 200 },
+        "comment": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "fitFeedback": { "type": "string", "maxLength": 40 },
+        "verifiedPurchase": { "type": "boolean" },
+        "recommended": { "type": "boolean" },
+        "helpfulCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "productId", "customerName", "rating", "comment"]
+    },
+    "admins": {
+      "title": "Admin Account",
+      "description": "Staff & administrator RBAC directory keyed by UID or lowercase email",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "name": { "type": "string", "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": ["SUPER_ADMIN", "ADMIN", "STORE_MANAGER", "MANAGER", "BILLING_STAFF", "CASHIER", "EDITOR"]
+        },
+        "authProvider": { "type": "string", "enum": ["google", "password"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "lastLogin": { "type": "string", "maxLength": 64 },
+        "note": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "email", "role"]
+    },
+    "settings": {
+      "title": "Settings",
+      "description": "Store configurations including public storefront settings and restricted Razorpay secrets",
+      "type": "object",
+      "properties": {
+        "keyId": { "type": "string", "maxLength": 200 },
+        "keySecret": { "type": "string", "maxLength": 200 },
+        "isEnabled": { "type": "boolean" },
+        "testMode": { "type": "boolean" },
+        "flatFeeINR": { "type": "number" },
+        "freeDeliveryThresholdINR": { "type": "number" },
+        "expressDeliveryFeeINR": { "type": "number" },
+        "enableFreeShipping": { "type": "boolean" },
+        "visibility": { "type": "object" },
+        "text": { "type": "object" }
+      }
+    },
+    "stock_movements": {
+      "title": "Stock Movement",
+      "description": "Immutable inventory audit trail for sales, restocks, adjustments, and exchanges",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 200 },
+        "selectedSize": { "type": "string", "maxLength": 32 },
+        "quantityChange": { "type": "number" },
+        "previousStock": { "type": "number" },
+        "newStock": { "type": "number" },
+        "movementType": { "type": "string", "maxLength": 64 },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "performedBy": { "type": "string", "maxLength": 120 },
+        "staffId": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["productId", "productName", "quantityChange", "movementType", "referenceId", "timestamp"]
+    },
+    "size_exchanges": {
+      "title": "Size Exchange Record",
+      "description": "Immutable size-to-size in-store exchange audit record with zero price difference",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "originalTransactionId": { "type": "string", "maxLength": 128 },
+        "originalBillNumber": { "type": "string", "maxLength": 128 },
+        "originalLineItemId": { "type": "string", "maxLength": 200 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 200 },
+        "originalSize": { "type": "string", "maxLength": 32 },
+        "newSize": { "type": "string", "maxLength": 32 },
+        "quantity": { "type": "number" },
+        "status": { "type": "string", "enum": ["COMPLETED"] },
+        "amountDifferenceINR": { "type": "number" },
+        "timestamp": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "originalTransactionId", "originalBillNumber", "originalLineItemId", "productId", "originalSize", "newSize", "quantity", "status", "amountDifferenceINR"]
+    },
+    "line_item_exchange_ledgers": {
+      "title": "Line Item Exchange Ledger",
+      "description": "Deterministic concurrency ledger tracking cumulative exchanged units per POS line item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 256 },
+        "originalTransactionId": { "type": "string", "maxLength": 128 },
+        "originalBillNumber": { "type": "string", "maxLength": 128 },
+        "originalLineItemId": { "type": "string", "maxLength": 200 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "originalSize": { "type": "string", "maxLength": 32 },
+        "originalSoldQuantity": { "type": "number" },
+        "totalExchangedQuantity": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "originalTransactionId", "originalLineItemId", "productId", "totalExchangedQuantity"]
+    },
+    "pos_transactions": {
+      "title": "POS Transaction",
+      "description": "In-store point of sale receipts with immutable COGS and packaging snapshots",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "billNumber": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "cashierUid": { "type": "string", "maxLength": 128 },
+        "cashierName": { "type": "string", "maxLength": 120 },
+        "items": { "type": "array" },
+        "itemCount": { "type": "number" },
+        "subtotalINR": { "type": "number" },
+        "discountINR": { "type": "number" },
+        "taxINR": { "type": "number" },
+        "totalINR": { "type": "number" },
+        "totalCostINR": { "type": "number" },
+        "packagingCostINR": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["COMPLETED", "REFUNDED", "EXCHANGED", "VOIDED"] }
+      },
+      "required": ["id", "billNumber", "timestamp", "items", "totalINR", "paymentMethod", "status"]
+    },
+    "register_closures": {
+      "title": "Register Closure",
+      "description": "End-of-day Z-Report drawer closing summary",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "businessDate": { "type": "string", "maxLength": 20 },
+        "closedAt": { "type": "string", "maxLength": 64 },
+        "cashierUid": { "type": "string", "maxLength": 128 },
+        "cashierName": { "type": "string", "maxLength": 120 },
+        "expectedCashINR": { "type": "number" },
+        "actualCountedCashINR": { "type": "number" },
+        "varianceINR": { "type": "number" },
+        "varianceStatus": { "type": "string", "enum": ["BALANCED", "SHORT", "OVER"] },
+        "billsCount": { "type": "number" },
+        "totalSalesINR": { "type": "number" }
+      },
+      "required": ["id", "businessDate", "closedAt", "cashierUid", "totalSalesINR"]
+    },
+    "wholesaler_purchases": {
+      "title": "Wholesaler Purchase",
+      "description": "Inward garment purchase orders from mills and wholesalers",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 200 },
+        "invoiceNumber": { "type": "string", "maxLength": 120 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 200 },
+        "costPricePerUnitINR": { "type": "number" },
+        "sizeQuantities": { "type": "object" },
+        "totalUnits": { "type": "number" },
+        "totalPurchaseAmountINR": { "type": "number" },
+        "recordedBy": { "type": "string", "maxLength": 120 },
+        "timestamp": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "supplierName", "productId", "costPricePerUnitINR", "totalUnits", "totalPurchaseAmountINR"]
+    }
+  },
+  "firestore": {
+    "/products/{id}": { "schema": { "$ref": "#/entities/products" }, "description": "Catalog products" },
+    "/orders/{orderId}": { "schema": { "$ref": "#/entities/orders" }, "description": "Private customer orders with PII" },
+    "/order_tracking/{orderId}": { "schema": { "$ref": "#/entities/order_tracking" }, "description": "Non-PII public tracking summary" },
+    "/carts/{userId}": { "schema": { "$ref": "#/entities/carts" }, "description": "User cart snapshots" },
+    "/wishlists/{userId}": { "schema": { "$ref": "#/entities/wishlists" }, "description": "User wishlists" },
+    "/categories/{id}": { "schema": { "$ref": "#/entities/categories" }, "description": "Storefront product categories" },
+    "/hero/{id}": { "schema": { "$ref": "#/entities/hero" }, "description": "Homepage hero configuration" },
+    "/looks/{id}": { "schema": { "$ref": "#/entities/looks" }, "description": "Shop The Look curated outfits" },
+    "/reviews/{id}": { "schema": { "$ref": "#/entities/reviews" }, "description": "Customer product reviews" },
+    "/admins/{id}": { "schema": { "$ref": "#/entities/admins" }, "description": "RBAC admin and billing staff directory" },
+    "/settings/{docId}": { "schema": { "$ref": "#/entities/settings" }, "description": "Store settings and restricted Razorpay credentials" },
+    "/stock_movements/{id}": { "schema": { "$ref": "#/entities/stock_movements" }, "description": "Immutable stock movement audit trail" },
+    "/size_exchanges/{id}": { "schema": { "$ref": "#/entities/size_exchanges" }, "description": "Immutable size-to-size exchange records" },
+    "/line_item_exchange_ledgers/{id}": { "schema": { "$ref": "#/entities/line_item_exchange_ledgers" }, "description": "Deterministic line-item exchange concurrency ledgers" },
+    "/pos_transactions/{id}": { "schema": { "$ref": "#/entities/pos_transactions" }, "description": "In-store POS billing transactions" },
+    "/register_closures/{id}": { "schema": { "$ref": "#/entities/register_closures" }, "description": "End-of-day register closing Z-reports" },
+    "/wholesaler_purchases/{id}": { "schema": { "$ref": "#/entities/wholesaler_purchases" }, "description": "Inward wholesale purchase records" }
+  }
+}

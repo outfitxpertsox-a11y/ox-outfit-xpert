@@ -1,0 +1,6 @@
+{
+  "name": "OX - High Fashion & Editorial Apparel",
+  "description": "Essential Menswear | Timeless Style | Everyday Confidence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,208 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace;
+  --font-montserrat: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+:root {
+  font-family: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-family-primary: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  letter-spacing: -0.01em;
+}
+
+html {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  width: 100%;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  width: 100%;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  font-family: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  line-height: 1.5;
+}
+
+/* Minimal luxury scrollbar styling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+button,
+input,
+optgroup,
+select,
+textarea,
+h1, h2, h3, h4, h5, h6,
+p, span, a, label {
+  font-family: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+input,
+textarea,
+select {
+  text-transform: none !important;
+  font-variant-caps: normal !important;
+}
+
+.font-serif,
+.font-sans,
+.font-montserrat {
+  font-family: "Montserrat", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+}
+
+@layer utilities {
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+  .scrollbar-none {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .category-single-line {
+    white-space: nowrap !important;
+    word-break: keep-all !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    min-width: 0 !important;
+  }
+
+  .hero-category-btn {
+    white-space: nowrap !important;
+    word-break: keep-all !important;
+    max-width: 100% !important;
+  }
+
+  .hero-category-text {
+    white-space: nowrap !important;
+    word-break: keep-all !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    display: inline-block !important;
+    max-width: 100% !important;
+  }
+}
+
+@media print {
+  @page {
+    size: auto;
+    margin: 0mm;
+  }
+  body * {
+    visibility: hidden;
+  }
+  #ox-printable-pos-receipt,
+  #ox-printable-pos-receipt *,
+  #ox-printable-barcode-labels,
+  #ox-printable-barcode-labels *,
+  #ox-printable-z-report,
+  #ox-printable-z-report * {
+    visibility: visible;
+  }
+  #ox-printable-pos-receipt,
+  #ox-printable-z-report {
+    position: absolute;
+    left: 0;
+    top: 0;
+    margin: 0 auto;
+    padding: 8px 6px;
+    box-shadow: none;
+    border: none;
+  }
+  #ox-printable-pos-receipt.ox-receipt-58mm {
+    width: 48mm !important;
+    max-width: 58mm !important;
+    font-size: 10px !important;
+  }
+  #ox-printable-pos-receipt.ox-receipt-80mm {
+    width: 72mm !important;
+    max-width: 80mm !important;
+    font-size: 11px !important;
+  }
+  #ox-printable-pos-receipt.ox-receipt-custom {
+    width: var(--ox-receipt-width, 72mm) !important;
+    max-width: var(--ox-receipt-width, 80mm) !important;
+  }
+  #ox-printable-barcode-labels {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    display: block !important;
+  }
+  .ox-thermal-label-tag {
+    width: 50mm;
+    min-height: 25mm;
+    padding: 2mm 2.5mm;
+    margin: 0 auto 3mm auto;
+    border: 1px solid #000;
+    text-align: center;
+    font-family: monospace;
+    font-size: 8pt;
+    line-height: 1.1;
+    page-break-after: always;
+    break-after: page;
+    box-sizing: border-box;
+    background: #fff;
+  }
+  .ox-tag-brand {
+    font-weight: bold;
+    font-size: 8pt;
+    letter-spacing: 1px;
+    border-bottom: 0.5px solid #000;
+    padding-bottom: 1px;
+  }
+  .ox-tag-name {
+    font-weight: bold;
+    font-size: 7.5pt;
+    margin-top: 1.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ox-tag-meta {
+    font-size: 6.5pt;
+    display: flex;
+    justify-content: space-between;
+    margin: 1px 0;
+  }
+  .ox-tag-barcode svg {
+    max-height: 11mm;
+    margin: 0 auto;
+  }
+  .ox-tag-price {
+    font-weight: bold;
+    font-size: 8pt;
+    margin-top: 1px;
+  }
+  .ox-tag-sub {
+    font-size: 5.5pt;
+    letter-spacing: 0.5px;
+  }
+}
+
