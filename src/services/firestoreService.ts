@@ -89,11 +89,12 @@ export const clearLastFirestoreError = (): void => {
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
-  path: string | null
+  path: string | null,
+  debugContext?: Record<string, unknown>
 ): FirestoreErrorInfo {
   const rawMessage = error instanceof Error ? error.message : String(error);
   const code = (error as any)?.code ? String((error as any).code) : '';
-  const errInfo: FirestoreErrorInfo = {
+  const errInfo: FirestoreErrorInfo & { debugContext?: Record<string, unknown> } = {
     error: rawMessage,
     authInfo: {
       userId: auth.currentUser?.uid,
@@ -111,6 +112,7 @@ export function handleFirestoreError(
     },
     operationType,
     path,
+    ...(debugContext ? { debugContext } : {}),
   };
 
   if (code.includes('permission-denied') || rawMessage.toLowerCase().includes('permission')) {
@@ -650,27 +652,41 @@ export const updateProductStockInFirestore = async (
   }
 
   const cleanSizeStock: Record<string, number> = {};
-  Object.entries(stockUpdate.sizeStock || {}).forEach(([sz, qty]) => {
-    const trimmedSize = sz.trim();
+  for (const [sz, qty] of Object.entries(stockUpdate.sizeStock || {})) {
+    if (Object.keys(cleanSizeStock).length >= 40) break;
+    const trimmedSize = String(sz).trim().slice(0, 32);
     if (trimmedSize) {
-      cleanSizeStock[trimmedSize] = Math.max(0, Math.floor(Number(qty) || 0));
+      const n = Number(qty);
+      cleanSizeStock[trimmedSize] = Number.isFinite(n) ? Math.min(1000000, Math.max(0, Math.floor(n))) : 0;
     }
-  });
+  }
 
-  const cleanStockCount = Math.max(0, Math.floor(Number(stockUpdate.stockCount) || 0));
-  const cleanSizes = Array.isArray(stockUpdate.sizes)
+  const rawTotal = Number(stockUpdate.stockCount);
+  const cleanStockCount = Number.isFinite(rawTotal) ? Math.min(1000000, Math.max(0, Math.floor(rawTotal))) : 0;
+  const cleanSizes = (Array.isArray(stockUpdate.sizes)
     ? stockUpdate.sizes.map((s) => String(s).trim()).filter(Boolean)
-    : Object.keys(cleanSizeStock);
+    : Object.keys(cleanSizeStock)
+  ).slice(0, 30);
 
   const firestorePayload: Record<string, any> = {
     stockCount: cleanStockCount,
     sizeStock: cleanSizeStock,
     ...(cleanSizes.length > 0 ? { sizes: cleanSizes } : {}),
     ...(stockUpdate.lowStockThreshold !== undefined
-      ? { lowStockThreshold: Math.max(0, Math.floor(Number(stockUpdate.lowStockThreshold) || 0)) }
+      ? {
+          lowStockThreshold: Math.min(
+            100000,
+            Math.max(0, Math.floor(Number(stockUpdate.lowStockThreshold) || 0))
+          ),
+        }
       : {}),
     ...(stockUpdate.initialStock !== undefined
-      ? { initialStock: Math.max(0, Math.floor(Number(stockUpdate.initialStock) || 0)) }
+      ? {
+          initialStock: Math.min(
+            1000000,
+            Math.max(0, Math.floor(Number(stockUpdate.initialStock) || 0))
+          ),
+        }
       : {}),
     updatedAt: new Date().toISOString(),
   };
@@ -694,7 +710,20 @@ export const updateProductStockInFirestore = async (
       }
     }
   } catch (err: any) {
-    handleFirestoreError(err, OperationType.UPDATE, `${PRODUCTS_COLLECTION}/${cleanId}`);
+    let debugContext: Record<string, unknown> | undefined;
+    if (auth.currentUser?.email) {
+      try {
+        const cleanEmail = auth.currentUser.email.toLowerCase().trim();
+        const [uSnap, eSnap] = await Promise.all([
+          getDoc(doc(db, ADMINS_COLLECTION, auth.currentUser.uid)).catch((e) => ({ err: String(e?.code || e?.message || e) })),
+          getDoc(doc(db, ADMINS_COLLECTION, cleanEmail)).catch((e) => ({ err: String(e?.code || e?.message || e) })),
+        ]);
+        const summarize = (s: any) =>
+          s && 'err' in s ? s : s?.exists?.() ? { exists: true, role: s.data()?.role, active: s.data()?.active } : { exists: false };
+        debugContext = { uidDoc: summarize(uSnap), emailDoc: summarize(eSnap), keys: Object.keys(firestorePayload) };
+      } catch (_) {}
+    }
+    handleFirestoreError(err, OperationType.UPDATE, `${PRODUCTS_COLLECTION}/${cleanId}`, debugContext);
     return false;
   }
 
@@ -797,8 +826,55 @@ const sanitizeProductForFirestoreWrite = (product: Product): Product => {
   if (typeof payload.subtitle === 'string') {
     payload.subtitle = payload.subtitle.slice(0, 500);
   }
+  if (typeof payload.description === 'string') {
+    payload.description = payload.description.slice(0, 20000);
+  }
+  if (typeof payload.sku === 'string') {
+    payload.sku = payload.sku.trim().slice(0, 80);
+  }
+  if (typeof payload.barcode === 'string') {
+    payload.barcode = payload.barcode.trim().slice(0, 80);
+  }
+  if (typeof payload.fabric === 'string') {
+    payload.fabric = payload.fabric.trim().slice(0, 200);
+  }
+  if (typeof payload.fit === 'string') {
+    payload.fit = payload.fit.trim().slice(0, 100);
+  }
+  if (typeof payload.hsnCode === 'string') {
+    payload.hsnCode = payload.hsnCode.trim().slice(0, 32);
+  }
+  if (typeof payload.dataSource === 'string') {
+    payload.dataSource = payload.dataSource.slice(0, 64);
+  }
   if (Array.isArray(payload.images)) {
     payload.images = payload.images.filter((img: any) => typeof img === 'string' && img.length > 0).slice(0, 20);
+  }
+  if (Array.isArray(payload.details)) {
+    payload.details = payload.details.slice(0, 50);
+  }
+  if (Array.isArray(payload.sizes)) {
+    payload.sizes = payload.sizes.map((s: any) => String(s).trim()).filter(Boolean).slice(0, 30);
+  }
+  if (Array.isArray(payload.colors)) {
+    payload.colors = payload.colors.slice(0, 30);
+  }
+  if (Array.isArray(payload.variants)) {
+    payload.variants = payload.variants.slice(0, 50);
+  }
+  if (Array.isArray(payload.tags)) {
+    payload.tags = payload.tags.slice(0, 30);
+  }
+  if (payload.sizeStock && typeof payload.sizeStock === 'object' && !Array.isArray(payload.sizeStock)) {
+    const cleanMap: Record<string, number> = {};
+    for (const [sz, qty] of Object.entries(payload.sizeStock)) {
+      if (Object.keys(cleanMap).length >= 40) break;
+      const trimmed = String(sz).trim().slice(0, 32);
+      if (!trimmed) continue;
+      const n = Number(qty);
+      cleanMap[trimmed] = Number.isFinite(n) ? Math.min(1000000, Math.max(0, Math.floor(n))) : 0;
+    }
+    payload.sizeStock = cleanMap;
   }
 
   return payload as Product;
@@ -918,7 +994,20 @@ export const saveProductToFirestore = async (
       }
     }
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `${PRODUCTS_COLLECTION}/${cleanProduct.id}`);
+    let debugContext: Record<string, unknown> | undefined;
+    if (auth.currentUser?.email) {
+      try {
+        const cleanEmail = auth.currentUser.email.toLowerCase().trim();
+        const [uSnap, eSnap] = await Promise.all([
+          getDoc(doc(db, ADMINS_COLLECTION, auth.currentUser.uid)).catch((e) => ({ err: String(e?.code || e?.message || e) })),
+          getDoc(doc(db, ADMINS_COLLECTION, cleanEmail)).catch((e) => ({ err: String(e?.code || e?.message || e) })),
+        ]);
+        const summarize = (s: any) =>
+          s && 'err' in s ? s : s?.exists?.() ? { exists: true, role: s.data()?.role, active: s.data()?.active } : { exists: false };
+        debugContext = { uidDoc: summarize(uSnap), emailDoc: summarize(eSnap), isNew: shouldCreateDirectly, keys: Object.keys(cleanProduct) };
+      } catch (_) {}
+    }
+    handleFirestoreError(err, OperationType.WRITE, `${PRODUCTS_COLLECTION}/${cleanProduct.id}`, debugContext);
     return false;
   }
 
@@ -982,7 +1071,7 @@ export const batchUpdateProductsInFirestore = async (updatedProducts: Product[])
   if (!Array.isArray(updatedProducts) || updatedProducts.length === 0) return true;
 
   const cleanList = updatedProducts.map((p) => {
-    const copy = stripUndefinedDeep(p);
+    const copy = sanitizeProductForFirestoreWrite(p);
     if (!Array.isArray(copy.images) || copy.images.length === 0) {
       const inMem = liveProductsMemory.find((m) => m.id === copy.id);
       if (inMem && Array.isArray(inMem.images) && inMem.images.length > 0) {
@@ -998,13 +1087,38 @@ export const batchUpdateProductsInFirestore = async (updatedProducts: Product[])
     }
   }
 
-  try {
+  const commitBatch = async () => {
     await Promise.all(
       cleanList.map((p) => {
         const pRef = doc(db, PRODUCTS_COLLECTION, p.id);
-        return setDoc(pRef, p, { merge: true });
+        return updateDoc(pRef, { ...p, updatedAt: new Date().toISOString() }).catch((err: any) => {
+          const code = String(err?.code || '').toLowerCase();
+          if (code.includes('not-found')) {
+            return setDoc(pRef, { ...p, updatedAt: new Date().toISOString() });
+          }
+          throw err;
+        });
       })
     );
+  };
+
+  try {
+    try {
+      await commitBatch();
+    } catch (firstErr: any) {
+      const firstCode = String(firstErr?.code || '').toLowerCase();
+      const firstMsg = String(firstErr?.message || '').toLowerCase();
+      const isPermErr = firstCode.includes('permission-denied') || firstMsg.includes('permission');
+      if (isPermErr && auth.currentUser && !auth.currentUser.isAnonymous && auth.currentUser.email) {
+        try {
+          await auth.currentUser.getIdToken(true);
+          await syncAdminUserUid(auth.currentUser.uid, auth.currentUser.email);
+        } catch (_) {}
+        await commitBatch();
+      } else {
+        throw firstErr;
+      }
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, PRODUCTS_COLLECTION);
     return false;
@@ -2484,21 +2598,64 @@ export const subscribeToAdminUsers = (onUpdate: (admins: AdminUser[]) => void): 
   );
 };
 
+const ALLOWED_ADMIN_ROLES = new Set([
+  'SUPER_ADMIN',
+  'ADMIN',
+  'STORE_MANAGER',
+  'MANAGER',
+  'BILLING_STAFF',
+  'CASHIER',
+  'EDITOR',
+]);
+
+const normalizeAdminRole = (rawRole: unknown): AdminUser['role'] => {
+  const upper = String(rawRole || '').toUpperCase().trim();
+  if (upper === 'SUPER ADMIN' || upper === 'OWNER') return 'SUPER_ADMIN';
+  if (ALLOWED_ADMIN_ROLES.has(upper)) return upper as AdminUser['role'];
+  return 'MANAGER';
+};
+
+const buildCleanAdminDoc = (admin: Partial<AdminUser>, targetId: string, cleanEmail: string): AdminUser => {
+  const docObj: AdminUser = {
+    id: targetId.trim().slice(0, 128),
+    email: cleanEmail.slice(0, 200),
+    name: String(admin.name || cleanEmail.split('@')[0] || 'Admin').trim().slice(0, 120),
+    role: normalizeAdminRole(admin.role),
+    authProvider: admin.authProvider === 'password' ? 'password' : 'google',
+    active: admin.active !== false,
+    lastLogin: typeof admin.lastLogin === 'string' && admin.lastLogin.length <= 64
+      ? admin.lastLogin
+      : new Date().toISOString(),
+    note: typeof admin.note === 'string' ? admin.note.slice(0, 500) : '',
+  };
+  if (typeof admin.createdAt === 'string' && admin.createdAt.length > 0 && admin.createdAt.length <= 64) {
+    docObj.createdAt = admin.createdAt;
+  }
+  return docObj;
+};
+
 export const saveAdminUserToFirestore = async (admin: AdminUser): Promise<boolean> => {
   try {
     const cleanEmail = (admin.email || '').toLowerCase().trim();
-    // 1. Save at primary doc ID (admin.id)
-    const adminDocRef = doc(db, ADMINS_COLLECTION, admin.id);
-    await setDoc(adminDocRef, admin, { merge: true });
+    const targetId = (admin.id || cleanEmail).trim();
+    if (!targetId || !cleanEmail) return false;
+
+    // 1. Save sanitized record at primary doc ID (no stale legacy fields)
+    const primaryPayload = buildCleanAdminDoc(admin, targetId, cleanEmail);
+    await setDoc(doc(db, ADMINS_COLLECTION, targetId), primaryPayload);
 
     // 2. Also ensure document exists at email key for instantaneous Firestore Rules evaluation
-    if (cleanEmail && admin.id !== cleanEmail) {
-      const emailDocRef = doc(db, ADMINS_COLLECTION, cleanEmail);
-      await setDoc(emailDocRef, { ...admin, id: cleanEmail }, { merge: true });
+    if (cleanEmail && targetId !== cleanEmail) {
+      try {
+        const emailPayload = buildCleanAdminDoc(admin, cleanEmail, cleanEmail);
+        await setDoc(doc(db, ADMINS_COLLECTION, cleanEmail), emailPayload);
+      } catch (mirrorErr) {
+        console.info('[Firestore Notice] saveAdminUserToFirestore email mirror:', mirrorErr);
+      }
     }
     return true;
   } catch (err) {
-    console.info('[Firestore Notice] saveAdminUserToFirestore:', err);
+    handleFirestoreError(err, OperationType.WRITE, `${ADMINS_COLLECTION}/${admin.id || admin.email}`);
     return false;
   }
 };
@@ -2510,6 +2667,7 @@ export const syncAdminUserUid = async (uid: string, email: string): Promise<void
     let existingRole: string | null = null;
     let existingName: string = cleanEmail.split('@')[0];
     let existingNote: string = '';
+    let existingCreatedAt: string | undefined;
 
     const [uidSnap, emailSnap] = await Promise.all([
       getDoc(doc(db, ADMINS_COLLECTION, uid)).catch(() => null),
@@ -2523,10 +2681,12 @@ export const syncAdminUserUid = async (uid: string, email: string): Promise<void
       existingRole = emailData.role || uidData?.role || null;
       existingName = emailData.name || uidData?.name || existingName;
       existingNote = emailData.note || uidData?.note || '';
+      existingCreatedAt = emailData.createdAt || uidData?.createdAt;
     } else if (uidData) {
       existingRole = uidData.role || null;
       existingName = uidData.name || existingName;
       existingNote = uidData.note || '';
+      existingCreatedAt = uidData.createdAt;
     } else {
       const snap = await getDocs(collection(db, ADMINS_COLLECTION));
       const match = snap.docs.find((d) => (d.data().email || '').toLowerCase().trim() === cleanEmail);
@@ -2535,6 +2695,7 @@ export const syncAdminUserUid = async (uid: string, email: string): Promise<void
         existingRole = d.role;
         existingName = d.name || existingName;
         existingNote = d.note || '';
+        existingCreatedAt = d.createdAt;
       }
     }
 
@@ -2543,14 +2704,16 @@ export const syncAdminUserUid = async (uid: string, email: string): Promise<void
     }
 
     if (existingRole) {
-      const normalizedRole = String(existingRole).toUpperCase().trim();
+      const normalizedRole = normalizeAdminRole(existingRole);
       const uidAlreadySynced =
         Boolean(uidData) &&
+        uidData?.id === uid &&
         uidData?.active === true &&
         String(uidData?.role || '').toUpperCase().trim() === normalizedRole &&
         String(uidData?.email || '').toLowerCase().trim() === cleanEmail;
       const emailAlreadySynced =
         Boolean(emailData) &&
+        emailData?.id === cleanEmail &&
         emailData?.active === true &&
         String(emailData?.role || '').toUpperCase().trim() === normalizedRole &&
         String(emailData?.email || '').toLowerCase().trim() === cleanEmail;
@@ -2559,22 +2722,31 @@ export const syncAdminUserUid = async (uid: string, email: string): Promise<void
         return;
       }
 
-      const syncedPayload: AdminUser = {
-        id: uid,
+      const baseAdmin: Partial<AdminUser> = {
         email: cleanEmail,
         name: existingName,
-        role: existingRole as any,
+        role: normalizedRole,
         active: true,
         authProvider: 'google',
+        createdAt: existingCreatedAt,
         lastLogin: new Date().toISOString(),
         note: existingNote,
       };
 
+      // Write UID and email docs independently so a failure on one never blocks the other
       if (!uidAlreadySynced) {
-        await setDoc(doc(db, ADMINS_COLLECTION, uid), syncedPayload, { merge: true });
+        try {
+          await setDoc(doc(db, ADMINS_COLLECTION, uid), buildCleanAdminDoc(baseAdmin, uid, cleanEmail));
+        } catch (uidWriteErr) {
+          console.info('[Firestore Notice] syncAdminUserUid uid write:', uidWriteErr);
+        }
       }
       if (!emailAlreadySynced) {
-        await setDoc(doc(db, ADMINS_COLLECTION, cleanEmail), { ...syncedPayload, id: cleanEmail }, { merge: true });
+        try {
+          await setDoc(doc(db, ADMINS_COLLECTION, cleanEmail), buildCleanAdminDoc(baseAdmin, cleanEmail, cleanEmail));
+        } catch (emailWriteErr) {
+          console.info('[Firestore Notice] syncAdminUserUid email write:', emailWriteErr);
+        }
       }
     }
   } catch (err) {

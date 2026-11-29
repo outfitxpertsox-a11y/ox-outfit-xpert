@@ -25,7 +25,7 @@ import {
   WholesalerPurchaseRecord,
   PackagingSaleLine,
 } from '../types';
-import { syncLocalProductStockState } from './firestoreService';
+import { syncLocalProductStockState, syncAdminUserUid } from './firestoreService';
 
 const PRODUCTS_COLLECTION = 'products';
 const POS_TRANSACTIONS_COLLECTION = 'pos_transactions';
@@ -34,6 +34,29 @@ export const SIZE_EXCHANGES_COLLECTION = 'size_exchanges';
 export const LINE_ITEM_EXCHANGE_LEDGERS_COLLECTION = 'line_item_exchange_ledgers';
 export const REGISTER_CLOSURES_COLLECTION = 'register_closures';
 export const WHOLESALER_PURCHASES_COLLECTION = 'wholesaler_purchases';
+export const MAX_POS_BILL_ITEMS = 10;
+
+/**
+ * Retries a privileged Firestore write once after forcing an auth token refresh
+ * and syncing the admin UID/email record if a permission-denied error occurs.
+ */
+async function runWithAdminAuthRetry<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (firstErr: any) {
+    const code = String(firstErr?.code || '').toLowerCase();
+    const msg = String(firstErr?.message || '').toLowerCase();
+    const isPermErr = code.includes('permission-denied') || msg.includes('permission');
+    if (isPermErr && auth.currentUser && !auth.currentUser.isAnonymous && auth.currentUser.email) {
+      try {
+        await auth.currentUser.getIdToken(true);
+        await syncAdminUserUid(auth.currentUser.uid, auth.currentUser.email);
+      } catch (_) {}
+      return await operation();
+    }
+    throw firstErr;
+  }
+}
 
 /**
  * Returns the effective selling price in INR for a product
@@ -154,6 +177,9 @@ export async function executePOSSaleTransaction(params: {
   if (!items || items.length === 0) {
     throw new Error('No items in bill');
   }
+  if (items.length > MAX_POS_BILL_ITEMS) {
+    throw new Error(`Maximum ${MAX_POS_BILL_ITEMS} products can be billed at a time.`);
+  }
 
   // Generate unique human-readable invoice ID: e.g. OX-POS-YYYYMMDD-HHMMSS
   const now = new Date();
@@ -213,43 +239,51 @@ export async function executePOSSaleTransaction(params: {
     0
   );
 
+  const clampMoney = (val: unknown, max: number = 10000000): number => {
+    const n = Number(val);
+    return Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : 0;
+  };
+
   const transactionRecord: any = {
     id: transactionId,
     billNumber,
     timestamp: now.toISOString(),
-    cashierUid: cashierUid || 'pos-terminal-01',
-    cashierName: cashierName || 'Store Cashier',
+    cashierUid: (cashierUid || auth.currentUser?.uid || 'pos-terminal-01').slice(0, 128),
+    cashierName: (cashierName || auth.currentUser?.displayName || 'Store Cashier').slice(0, 120),
     items: sanitizedItems,
     itemCount: totalItemCount,
-    subtotalINR: Number(subtotalINR) || 0,
-    discountINR: Number(discountINR) || 0,
-    taxINR: Number(taxINR) || 0,
-    totalINR: Number(totalINR) || 0,
-    totalCostINR: totalCalculatedCOGS,
-    packagingCostINR: Number(packagingCostINR) || 0,
+    subtotalINR: clampMoney(subtotalINR),
+    discountINR: clampMoney(discountINR),
+    taxINR: clampMoney(taxINR),
+    totalINR: clampMoney(totalINR),
+    totalCostINR: clampMoney(totalCalculatedCOGS),
+    packagingCostINR: clampMoney(packagingCostINR),
     packagingItems: packagingItems && packagingItems.length > 0 ? packagingItems : [],
-    paymentMethod: paymentMethod || 'CASH',
+    paymentMethod: String(paymentMethod || 'CASH').slice(0, 32),
     status: 'COMPLETED',
   };
 
   if (amountTenderedINR !== undefined && !isNaN(Number(amountTenderedINR))) {
-    transactionRecord.amountTenderedINR = Number(amountTenderedINR);
+    transactionRecord.amountTenderedINR = clampMoney(amountTenderedINR);
   }
   if (changeReturnedINR !== undefined && !isNaN(Number(changeReturnedINR))) {
-    transactionRecord.changeReturnedINR = Number(changeReturnedINR);
+    transactionRecord.changeReturnedINR = clampMoney(changeReturnedINR);
   }
   if (customerName && customerName.trim()) {
-    transactionRecord.customerName = customerName.trim();
+    transactionRecord.customerName = customerName.trim().slice(0, 120);
   }
   if (customerPhone && customerPhone.trim()) {
-    transactionRecord.customerPhone = customerPhone.trim();
+    transactionRecord.customerPhone = customerPhone.trim().slice(0, 40);
   }
   if (notes && notes.trim()) {
-    transactionRecord.notes = notes.trim();
+    transactionRecord.notes = notes.trim().slice(0, 500);
   }
 
-  // Atomic transaction
-  await runTransaction(db, async (txn) => {
+  let committedMovements: StockMovement[] = [];
+  let committedStockUpdates = new Map<string, { newTotalStock: number; updatedSizeStock: Record<string, number> }>();
+
+  // Atomic transaction: deduct inventory + record POS transaction (keeps rule lookups <= 3 even on 50-item bills)
+  await runWithAdminAuthRetry(() => runTransaction(db, async (txn) => {
     const stockMovementsToCommit: StockMovement[] = [];
 
     // 1. Gather all unique products in this bill
@@ -306,14 +340,14 @@ export async function executePOSSaleTransaction(params: {
       const newTotal = Math.max(0, currentTotal - qtySold);
       updatesMap.set(prodId, { newTotalStock: newTotal, updatedSizeStock: currentSizeStockMap });
 
-      // Audit movement record
+      // Audit movement record (committed right after atomic transaction so multi-item bills never exceed Firestore's 20-call rule limit)
       stockMovementsToCommit.push({
         productId: prodId,
-        productName: liveProd.name,
+        productName: (liveProd.name || 'OX Garment').slice(0, 200),
         selectedSize: item.selectedSize || '',
         selectedColor: item.selectedColor || '',
-        sku: item.sku || liveProd.sku || '',
-        barcode: item.barcode || liveProd.barcode || '',
+        sku: (item.sku || liveProd.sku || '').slice(0, 80),
+        barcode: (item.barcode || liveProd.barcode || '').slice(0, 80),
         quantityChange: -qtySold,
         previousStock: currentTotal,
         newStock: newTotal,
@@ -322,12 +356,12 @@ export async function executePOSSaleTransaction(params: {
         performedBy: cashierName || 'Cashier',
         staffId: cashierUid || 'pos-terminal-01',
         timestamp: now.toISOString(),
-        notes: `In-Store POS Sale ${billNumber}`,
+        notes: `In-Store POS Sale ${billNumber}`.slice(0, 500),
       });
     }
 
     // 4. Atomic writes
-    // A. Update inventory
+    // A. Update inventory (zero rule reads via stock-decrement rule)
     for (const [prodId, updateData] of updatesMap.entries()) {
       const prodRef = doc(db, PRODUCTS_COLLECTION, prodId);
       txn.update(prodRef, {
@@ -341,12 +375,27 @@ export async function executePOSSaleTransaction(params: {
     // B. Commit POS Transaction (safely stripped of any undefined fields)
     txn.set(transactionDocRef, removeUndefinedFields(transactionRecord));
 
-    // C. Commit Stock Movements (safely stripped of any undefined fields)
-    for (const movement of stockMovementsToCommit) {
-      const movementRef = doc(collection(db, STOCK_MOVEMENTS_COLLECTION));
-      txn.set(movementRef, removeUndefinedFields(movement));
-    }
-  });
+    committedMovements = stockMovementsToCommit;
+    committedStockUpdates = updatesMap;
+  }));
+
+  // Sync local catalog stock cache immediately after atomic commit
+  for (const [prodId, updateData] of committedStockUpdates.entries()) {
+    syncLocalProductStockState(prodId, {
+      stockCount: updateData.newTotalStock,
+      sizeStock: updateData.updatedSizeStock,
+    });
+  }
+
+  // C. Commit immutable Stock Movements independently (each has its own rule evaluation budget)
+  if (committedMovements.length > 0) {
+    await Promise.allSettled(
+      committedMovements.map((movement) => {
+        const movementRef = doc(collection(db, STOCK_MOVEMENTS_COLLECTION));
+        return setDoc(movementRef, removeUndefinedFields(movement));
+      })
+    );
+  }
 
   return {
     success: true,
@@ -453,7 +502,7 @@ export async function executeStockAdjustment(params: StockAdjustmentParams): Pro
   let resultTotalStock = 0;
   let finalSizeStock: Record<string, number> = {};
 
-  await runTransaction(db, async (txn) => {
+  await runWithAdminAuthRetry(() => runTransaction(db, async (txn) => {
     const prodRef = doc(db, PRODUCTS_COLLECTION, productId);
     const prodDoc = await txn.get(prodRef);
 
@@ -467,65 +516,69 @@ export async function executeStockAdjustment(params: StockAdjustmentParams): Pro
       currentSizeStockMap[size] !== undefined
         ? Number(currentSizeStockMap[size])
         : 0;
-    const qtyChange = newStock - prevStock;
+    const clampedNewStock = Math.min(1000000, Math.max(0, Math.floor(Number(newStock) || 0)));
+    const qtyChange = clampedNewStock - prevStock;
 
-    currentSizeStockMap[size] = Math.max(0, newStock);
+    currentSizeStockMap[size] = clampedNewStock;
 
     // Calculate new total stock
-    const allSizes = newSizesList || prodData.sizes || Object.keys(currentSizeStockMap);
+    const allSizes = (newSizesList || prodData.sizes || Object.keys(currentSizeStockMap)).slice(0, 30);
     let newTotal = 0;
     allSizes.forEach((s) => {
-      newTotal += currentSizeStockMap[s] || 0;
+      newTotal += Number(currentSizeStockMap[s]) || 0;
     });
-    resultTotalStock = Math.max(0, newTotal);
+    resultTotalStock = Math.min(1000000, Math.max(0, Math.floor(newTotal)));
     finalSizeStock = currentSizeStockMap;
 
     const prodUpdates: any = {
       sizeStock: currentSizeStockMap,
       stockCount: resultTotalStock,
+      updatedAt: new Date().toISOString(),
     };
 
-    if (costPriceINR !== undefined && costPriceINR !== prodData.costPriceINR) {
-      prodUpdates.costPriceINR = costPriceINR;
+    if (costPriceINR !== undefined && Number.isFinite(costPriceINR) && costPriceINR >= 0 && costPriceINR !== prodData.costPriceINR) {
+      prodUpdates.costPriceINR = Math.min(10000000, costPriceINR);
     }
     if (
       retailPriceINR !== undefined &&
+      Number.isFinite(retailPriceINR) &&
       retailPriceINR > 0 &&
       (retailPriceINR !== prodData.retailPriceINR || retailPriceINR !== prodData.priceUSD)
     ) {
-      prodUpdates.retailPriceINR = retailPriceINR;
-      prodUpdates.priceUSD = retailPriceINR;
+      const clampedRetail = Math.min(10000000, retailPriceINR);
+      prodUpdates.retailPriceINR = clampedRetail;
+      prodUpdates.priceUSD = clampedRetail;
     }
     if (sku !== undefined && sku !== prodData.sku) {
-      prodUpdates.sku = sku;
+      prodUpdates.sku = sku.trim().slice(0, 80);
     }
     if (barcode !== undefined && barcode !== prodData.barcode) {
-      prodUpdates.barcode = barcode;
+      prodUpdates.barcode = barcode.trim().slice(0, 80);
     }
     if (newSizesList && newSizesList.length > 0) {
-      prodUpdates.sizes = newSizesList;
+      prodUpdates.sizes = newSizesList.map((s) => String(s).trim()).filter(Boolean).slice(0, 30);
     }
 
     const movement: StockMovement = {
       productId,
-      productName: prodData.name,
+      productName: (prodData.name || 'OX Garment').slice(0, 200),
       selectedSize: size,
-      sku: sku || prodData.sku,
-      barcode: barcode || prodData.barcode,
+      sku: (sku || prodData.sku || undefined)?.slice(0, 80),
+      barcode: (barcode || prodData.barcode || undefined)?.slice(0, 80),
       quantityChange: qtyChange,
       previousStock: prevStock,
-      newStock: newStock,
+      newStock: clampedNewStock,
       movementType: 'STOCK_ADJUSTMENT',
       referenceId: `ADJ-${Date.now().toString().slice(-6)}`,
       performedBy: performedBy || 'Admin',
       staffId: staffId || 'super-admin',
       timestamp: new Date().toISOString(),
-      notes: reason || 'Manual Garment Stock Adjustment',
+      notes: (reason || 'Manual Garment Stock Adjustment').slice(0, 500),
     };
 
     txn.update(prodRef, removeUndefinedFields(prodUpdates));
     txn.set(movementRef, removeUndefinedFields(movement));
-  });
+  }));
 
   syncLocalProductStockState(productId, {
     stockCount: resultTotalStock,
@@ -889,8 +942,9 @@ export async function executeSizeExchangeTransaction(params: SizeExchangeParams)
 
   let finalOldStock = 0;
   let finalNewStock = 0;
+  let exchangeMovements: StockMovement[] = [];
 
-  await runTransaction(db, async (txn) => {
+  await runWithAdminAuthRetry(() => runTransaction(db, async (txn) => {
     // 1. Read Product Doc
     const prodRef = doc(db, PRODUCTS_COLLECTION, productId);
     const prodDoc = await txn.get(prodRef);
@@ -995,14 +1049,12 @@ export async function executeSizeExchangeTransaction(params: SizeExchangeParams)
     };
     txn.set(ledgerRef, removeUndefinedFields(ledgerUpdate));
 
-    // 8. Commit Dual Immutable Stock Movements
+    // 8. Prepare Dual Immutable Stock Movements (written right after atomic commit to stay within Firestore's 20-call rule limit)
     const timestamp = new Date().toISOString();
 
-    // Movement 1: SIZE_EXCHANGE_IN (+Qty to originalSize)
-    const m1Ref = doc(collection(db, STOCK_MOVEMENTS_COLLECTION));
     const movementIn: StockMovement = {
       productId,
-      productName: prodData.name,
+      productName: (prodData.name || 'OX Garment').slice(0, 200),
       selectedSize: originalSize,
       sku: foundItem.sku || prodData.sku,
       barcode: foundItem.barcode || prodData.barcode,
@@ -1014,15 +1066,12 @@ export async function executeSizeExchangeTransaction(params: SizeExchangeParams)
       performedBy: cashierName || 'Cashier',
       staffId: cashierUid || 'pos-terminal-01',
       timestamp,
-      notes: `Size Exchange In from Bill ${originalBillNumber} (Exchange: ${exchangeDocId})`,
+      notes: `Size Exchange In from Bill ${originalBillNumber} (Exchange: ${exchangeDocId})`.slice(0, 500),
     };
-    txn.set(m1Ref, removeUndefinedFields(movementIn));
 
-    // Movement 2: SIZE_EXCHANGE_OUT (-Qty from newSize)
-    const m2Ref = doc(collection(db, STOCK_MOVEMENTS_COLLECTION));
     const movementOut: StockMovement = {
       productId,
-      productName: prodData.name,
+      productName: (prodData.name || 'OX Garment').slice(0, 200),
       selectedSize: newSize,
       sku: prodData.sku,
       barcode: prodData.barcode,
@@ -1034,9 +1083,9 @@ export async function executeSizeExchangeTransaction(params: SizeExchangeParams)
       performedBy: cashierName || 'Cashier',
       staffId: cashierUid || 'pos-terminal-01',
       timestamp,
-      notes: `Size Exchange Out for Bill ${originalBillNumber} (Exchange: ${exchangeDocId})`,
+      notes: `Size Exchange Out for Bill ${originalBillNumber} (Exchange: ${exchangeDocId})`.slice(0, 500),
     };
-    txn.set(m2Ref, removeUndefinedFields(movementOut));
+    exchangeMovements = [movementIn, movementOut];
 
     // 9. Commit Immutable Size Exchange Record
     const exchangeRef = doc(db, SIZE_EXCHANGES_COLLECTION, exchangeDocId);
@@ -1062,7 +1111,13 @@ export async function executeSizeExchangeTransaction(params: SizeExchangeParams)
       amountDifferenceINR: 0,
     };
     txn.set(exchangeRef, removeUndefinedFields(exchangeRecord));
-  });
+  }));
+
+  if (exchangeMovements.length > 0) {
+    await Promise.allSettled(
+      exchangeMovements.map((m) => setDoc(doc(collection(db, STOCK_MOVEMENTS_COLLECTION)), removeUndefinedFields(m)))
+    );
+  }
 
   return {
     success: true,
@@ -1185,8 +1240,9 @@ export async function executeBatchRestockTransaction(params: {
 
   let finalTotalStock = 0;
   let finalSizeStock: Record<string, number> = {};
+  let restockMovements: StockMovement[] = [];
 
-  await runTransaction(db, async (txn) => {
+  await runWithAdminAuthRetry(() => runTransaction(db, async (txn) => {
     const prodRef = doc(db, PRODUCTS_COLLECTION, productId);
     const prodDoc = await txn.get(prodRef);
     if (!prodDoc.exists()) {
@@ -1197,20 +1253,19 @@ export async function executeBatchRestockTransaction(params: {
     const currentSizeStock = { ...(prodData.sizeStock || {}) };
     const timestamp = new Date().toISOString();
     const batchReferenceId = `RESTOCK-${Date.now().toString().slice(-6)}`;
+    const pendingMovements: StockMovement[] = [];
 
     for (const [size, rawQty] of entries) {
       const addQty = Math.floor(Number(rawQty));
       if (addQty <= 0) continue;
 
       const prevStock = currentSizeStock[size] !== undefined ? Number(currentSizeStock[size]) : 0;
-      const newStock = prevStock + addQty;
+      const newStock = Math.min(1000000, prevStock + addQty);
       currentSizeStock[size] = newStock;
 
-      // Commit immutable RESTOCK movement
-      const movementRef = doc(collection(db, STOCK_MOVEMENTS_COLLECTION));
-      const movement: StockMovement = {
+      pendingMovements.push({
         productId,
-        productName: prodData.name,
+        productName: (prodData.name || 'OX Garment').slice(0, 200),
         selectedSize: size,
         sku: prodData.sku,
         barcode: prodData.barcode,
@@ -1222,26 +1277,33 @@ export async function executeBatchRestockTransaction(params: {
         performedBy: cashierName || 'Cashier',
         staffId: cashierUid || 'pos-terminal-01',
         timestamp,
-        notes: batchNote?.trim() ? `Restock: ${batchNote.trim()}` : `Batch Stock Inward (${batchReferenceId})`,
-      };
-      txn.set(movementRef, removeUndefinedFields(movement));
+        notes: (batchNote?.trim() ? `Restock: ${batchNote.trim()}` : `Batch Stock Inward (${batchReferenceId})`).slice(0, 500),
+      });
     }
 
     // Recalculate total stockCount across all sizes
     const allSizes = prodData.sizes || Object.keys(currentSizeStock);
     let totalStock = 0;
     allSizes.forEach((s) => {
-      totalStock += currentSizeStock[s] || 0;
+      totalStock += Number(currentSizeStock[s]) || 0;
     });
 
-    finalTotalStock = totalStock;
+    finalTotalStock = Math.min(1000000, Math.max(0, Math.floor(totalStock)));
     finalSizeStock = currentSizeStock;
+    restockMovements = pendingMovements;
 
     txn.update(prodRef, {
       sizeStock: currentSizeStock,
-      stockCount: Math.max(0, totalStock),
+      stockCount: finalTotalStock,
+      updatedAt: timestamp,
     });
-  });
+  }));
+
+  if (restockMovements.length > 0) {
+    await Promise.allSettled(
+      restockMovements.map((m) => setDoc(doc(collection(db, STOCK_MOVEMENTS_COLLECTION)), removeUndefinedFields(m)))
+    );
+  }
 
   syncLocalProductStockState(productId, {
     stockCount: finalTotalStock,
@@ -1313,8 +1375,9 @@ export async function executeWholesalerPurchaseTransaction(params: {
   let finalSizeStock: Record<string, number> = {};
   let totalUnits = 0;
   let createdPurchaseRecord!: WholesalerPurchaseRecord;
+  let purchaseMovements: StockMovement[] = [];
 
-  await runTransaction(db, async (txn) => {
+  await runWithAdminAuthRetry(() => runTransaction(db, async (txn) => {
     const prodRef = doc(db, PRODUCTS_COLLECTION, productId);
     const prodDoc = await txn.get(prodRef);
     if (!prodDoc.exists()) {
@@ -1325,26 +1388,27 @@ export async function executeWholesalerPurchaseTransaction(params: {
     const currentSizeStock = { ...(prodData.sizeStock || {}) };
     const timestamp = new Date().toISOString();
     const purchaseId = `PO-${Date.now().toString().slice(-8)}`;
+    const pendingMovements: StockMovement[] = [];
 
+    totalUnits = 0;
     entries.forEach(([_, qty]) => {
       totalUnits += Math.floor(Number(qty));
     });
 
     const totalPurchaseAmountINR = totalUnits * cost;
 
-    // 1. Commit immutable PURCHASE_RECEIVED movement for each inward size
+    // 1. Prepare immutable PURCHASE_RECEIVED movements (committed right after atomic transaction)
     for (const [size, rawQty] of entries) {
       const addQty = Math.floor(Number(rawQty));
       if (addQty <= 0) continue;
 
       const prevStock = currentSizeStock[size] !== undefined ? Number(currentSizeStock[size]) : 0;
-      const newStock = prevStock + addQty;
+      const newStock = Math.min(1000000, prevStock + addQty);
       currentSizeStock[size] = newStock;
 
-      const movementRef = doc(collection(db, STOCK_MOVEMENTS_COLLECTION));
-      const movement: StockMovement = {
+      pendingMovements.push({
         productId,
-        productName: prodData.name,
+        productName: (prodData.name || 'OX Garment').slice(0, 200),
         selectedSize: size,
         sku: prodData.sku,
         barcode: prodData.barcode,
@@ -1356,35 +1420,36 @@ export async function executeWholesalerPurchaseTransaction(params: {
         performedBy: cashierName || 'Store Manager',
         staffId: cashierUid || 'admin-01',
         timestamp,
-        notes: `Wholesaler Inward: ${supplierName.trim()} | Inv: ${invoiceNumber?.trim() || 'N/A'} @ ₹${cost}/pc`,
-      };
-      txn.set(movementRef, removeUndefinedFields(movement));
+        notes: `Wholesaler Inward: ${supplierName.trim()} | Inv: ${invoiceNumber?.trim() || 'N/A'} @ ₹${cost}/pc`.slice(0, 500),
+      });
     }
 
     // 2. Recalculate total stockCount
     const allSizes = prodData.sizes || Object.keys(currentSizeStock);
     let totalStock = 0;
     allSizes.forEach((s) => {
-      totalStock += currentSizeStock[s] || 0;
+      totalStock += Number(currentSizeStock[s]) || 0;
     });
 
-    finalTotalStock = totalStock;
+    finalTotalStock = Math.min(1000000, Math.max(0, Math.floor(totalStock)));
     finalSizeStock = currentSizeStock;
+    purchaseMovements = pendingMovements;
 
     // 3. Update Product in Firestore: sizeStock, stockCount, costPriceINR
     txn.update(prodRef, {
       sizeStock: currentSizeStock,
-      stockCount: Math.max(0, totalStock),
-      costPriceINR: cost,
+      stockCount: finalTotalStock,
+      costPriceINR: Math.min(10000000, cost),
+      updatedAt: timestamp,
     });
 
     // 4. Save to wholesaler_purchases record
     createdPurchaseRecord = {
       id: purchaseId,
-      supplierName: supplierName.trim(),
+      supplierName: supplierName.trim().slice(0, 200),
       invoiceNumber: invoiceNumber?.trim() || undefined,
       productId,
-      productName: prodData.name,
+      productName: (prodData.name || 'OX Garment').slice(0, 200),
       sku: prodData.sku,
       costPricePerUnitINR: cost,
       sizeQuantities: sizeAdditions,
@@ -1393,12 +1458,18 @@ export async function executeWholesalerPurchaseTransaction(params: {
       recordedBy: cashierName || 'Store Manager',
       recordedByUid: cashierUid,
       timestamp,
-      notes: notes?.trim() || undefined,
+      notes: notes?.trim()?.slice(0, 500) || undefined,
     };
 
     const purchaseDocRef = doc(db, WHOLESALER_PURCHASES_COLLECTION, purchaseId);
     txn.set(purchaseDocRef, removeUndefinedFields(createdPurchaseRecord));
-  });
+  }));
+
+  if (purchaseMovements.length > 0) {
+    await Promise.allSettled(
+      purchaseMovements.map((m) => setDoc(doc(collection(db, STOCK_MOVEMENTS_COLLECTION)), removeUndefinedFields(m)))
+    );
+  }
 
   syncLocalProductStockState(productId, {
     stockCount: finalTotalStock,

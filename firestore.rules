@@ -51,6 +51,7 @@ service cloud.firestore {
       return isAuthenticated() &&
         ('email' in request.auth.token) &&
         request.auth.token.email is string &&
+        ('email_verified' in request.auth.token) &&
         request.auth.token.email_verified == true;
     }
 
@@ -62,19 +63,33 @@ service cloud.firestore {
       return isVerifiedUser() && callerEmailLower() == 'afzalafu76@gmail.com';
     }
 
+    function hasAdminDoc(docId) {
+      return exists(/databases/$(database)/documents/admins/$(docId));
+    }
+
+    function getAdminDoc(docId) {
+      return get(/databases/$(database)/documents/admins/$(docId)).data;
+    }
+
     function adminDocActive(docData) {
-      return docData != null && docData.get('active', true) != false;
+      return !('active' in docData) || docData.active != false;
+    }
+
+    function normalizeRoleStr(r) {
+      return (r.upper().trim() in ['SUPER_ADMIN', 'SUPER ADMIN', 'OWNER'])
+        ? 'SUPER_ADMIN'
+        : r.upper().trim();
     }
 
     function adminDocRole(docData) {
-      return (docData != null && docData.get('role', '') is string)
-        ? docData.get('role', '').upper().trim()
+      return (('role' in docData) && docData.role is string)
+        ? normalizeRoleStr(docData.role)
         : '';
     }
 
     function isSuperAdminDoc(docData) {
       return adminDocActive(docData) &&
-        adminDocRole(docData) in ['SUPER_ADMIN', 'SUPER ADMIN', 'OWNER'];
+        adminDocRole(docData) == 'SUPER_ADMIN';
     }
 
     function isManagerAdminDoc(docData) {
@@ -82,13 +97,24 @@ service cloud.firestore {
         !(adminDocRole(docData) in ['BILLING_STAFF', 'CASHIER']);
     }
 
+    function isSuperAdminById(docId) {
+      return hasAdminDoc(docId) && isSuperAdminDoc(getAdminDoc(docId));
+    }
+
+    function isManagerById(docId) {
+      return hasAdminDoc(docId) && isManagerAdminDoc(getAdminDoc(docId));
+    }
+
+    function isActiveStaffById(docId) {
+      return hasAdminDoc(docId) && adminDocActive(getAdminDoc(docId));
+    }
+
     function isSuperAdmin() {
       return isMasterAdmin() || (
         isVerifiedUser() && (
-          (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-           isSuperAdminDoc(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)) ||
-          (exists(/databases/$(database)/documents/admins/$(callerEmailLower())) &&
-           isSuperAdminDoc(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data))
+          isSuperAdminById(request.auth.uid) ||
+          isSuperAdminById(request.auth.token.email.lower()) ||
+          (request.auth.token.email != request.auth.token.email.lower() && isSuperAdminById(request.auth.token.email))
         )
       );
     }
@@ -96,10 +122,9 @@ service cloud.firestore {
     function isStoreManager() {
       return isMasterAdmin() || (
         isVerifiedUser() && (
-          (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-           isManagerAdminDoc(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)) ||
-          (exists(/databases/$(database)/documents/admins/$(callerEmailLower())) &&
-           isManagerAdminDoc(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data))
+          isManagerById(request.auth.uid) ||
+          isManagerById(request.auth.token.email.lower()) ||
+          (request.auth.token.email != request.auth.token.email.lower() && isManagerById(request.auth.token.email))
         )
       );
     }
@@ -107,10 +132,9 @@ service cloud.firestore {
     function isStaff() {
       return isMasterAdmin() || (
         isVerifiedUser() && (
-          (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-           adminDocActive(get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)) ||
-          (exists(/databases/$(database)/documents/admins/$(callerEmailLower())) &&
-           adminDocActive(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data))
+          isActiveStaffById(request.auth.uid) ||
+          isActiveStaffById(request.auth.token.email.lower()) ||
+          (request.auth.token.email != request.auth.token.email.lower() && isActiveStaffById(request.auth.token.email))
         )
       );
     }
@@ -493,10 +517,12 @@ service cloud.firestore {
       allow list: if true;
       allow create: if isStoreManager() && isValidId(id) && isValidProductCreate(incoming()) && incoming().id == id;
       allow update: if isValidId(id) && isValidProductUpdate(incoming()) &&
-        (!('id' in incoming()) || incoming().id == id) &&
-        (!('images' in incoming().diff(existing()).affectedKeys()) || (
-          incoming().images is list && incoming().images.size() >= 1 && incoming().images[0] is string
-        )) && (
+        (!('id' in incoming()) || incoming().id == id) && (
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['stockCount', 'sizeStock']) &&
+            ('stockCount' in incoming()) && incoming().stockCount is number && incoming().stockCount >= 0 &&
+            (!('stockCount' in existing()) || !(existing().stockCount is number) || incoming().stockCount <= existing().stockCount)
+          ) ||
           (isStoreManager() && incoming().diff(existing()).affectedKeys().hasOnly([
             'id', 'name', 'subtitle', 'priceUSD', 'retailPriceINR', 'costPriceINR', 'price',
             'category', 'images', 'description', 'details', 'fabric', 'fit', 'sizes', 'colors',
@@ -507,12 +533,7 @@ service cloud.firestore {
           ])) ||
           (isStaff() && incoming().diff(existing()).affectedKeys().hasOnly([
             'stockCount', 'sizeStock', 'costPriceINR', 'sizes', 'lowStockThreshold', 'initialStock', 'updatedAt'
-          ])) ||
-          (
-            incoming().diff(existing()).affectedKeys().hasOnly(['stockCount', 'sizeStock']) &&
-            ('stockCount' in incoming()) && incoming().stockCount is number && incoming().stockCount >= 0 &&
-            (!('stockCount' in existing()) || !(existing().stockCount is number) || incoming().stockCount <= existing().stockCount)
-          )
+          ]))
         );
       allow delete: if isStoreManager() && isValidId(id);
     }
@@ -581,12 +602,12 @@ service cloud.firestore {
       allow get: if isValidId(orderId);
       allow list: if false;
       allow create: if isValidId(orderId) && isValidOrderTracking(incoming()) && (
-        isStaff() || (
+        (
           ('orderId' in incoming()) &&
           incoming().orderId == orderId &&
           ('total' in incoming()) &&
           incoming().status == 'RECEIVED'
-        )
+        ) || isStaff()
       );
       allow update: if isStaff() && isValidId(orderId) && isValidOrderTracking(incoming()) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'trackingId', 'trackingUrl']);
@@ -601,7 +622,7 @@ service cloud.firestore {
       allow get: if isStaff() && isValidId(id);
       allow list: if isStaff();
       allow create: if isValidId(id) && isValidStockMovement(incoming()) && (
-        isStaff() || incoming().movementType == 'ONLINE_SALE'
+        incoming().movementType == 'ONLINE_SALE' || isStaff()
       );
       allow update, delete: if false;
     }
@@ -630,7 +651,7 @@ service cloud.firestore {
     match /pos_transactions/{id} {
       allow get: if isStaff() && isValidId(id);
       allow list: if isStaff();
-      allow create: if isStaff() && isValidId(id) && isValidPOSTransaction(incoming()) && incoming().id == id;
+      allow create: if isStaff() && isValidId(id) && isValidPOSTransaction(incoming()) && incoming().id == id && incoming().items.size() <= 10;
       allow update: if isSuperAdmin() && isValidId(id) && isValidPOSTransaction(incoming()) &&
         incoming().id == existing().id &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes']);
@@ -693,6 +714,7 @@ service cloud.firestore {
       allow get: if isVerifiedUser() && isValidAdminDocId(id) && (
         request.auth.uid == id ||
         callerEmailLower() == id ||
+        request.auth.token.email == id ||
         isStaff() ||
         isSuperAdmin()
       );
@@ -703,9 +725,14 @@ service cloud.firestore {
           (request.auth.uid == id || callerEmailLower() == id) &&
           incoming().email.lower() == callerEmailLower() && (
             isMasterAdmin() || (
-              exists(/databases/$(database)/documents/admins/$(callerEmailLower())) &&
-              adminDocActive(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data) &&
-              incoming().role.upper().trim() == adminDocRole(get(/databases/$(database)/documents/admins/$(callerEmailLower())).data) &&
+              hasAdminDoc(request.auth.token.email.lower()) &&
+              adminDocActive(getAdminDoc(request.auth.token.email.lower())) &&
+              normalizeRoleStr(incoming().role) == adminDocRole(getAdminDoc(request.auth.token.email.lower())) &&
+              (!('active' in incoming()) || incoming().active == true)
+            ) || (
+              hasAdminDoc(request.auth.uid) &&
+              adminDocActive(getAdminDoc(request.auth.uid)) &&
+              normalizeRoleStr(incoming().role) == adminDocRole(getAdminDoc(request.auth.uid)) &&
               (!('active' in incoming()) || incoming().active == true)
             )
           )
@@ -713,14 +740,14 @@ service cloud.firestore {
       );
       allow update: if isValidAdminDocId(id) && isValidAdminUser(incoming()) && (
         (isSuperAdmin() && incoming().id == id) || (
-          incoming().id == existing().id &&
+          (incoming().id == existing().id || incoming().id == id) &&
           isVerifiedUser() &&
           (request.auth.uid == id || callerEmailLower() == id) &&
           incoming().email.lower() == callerEmailLower() &&
-          incoming().role.upper().trim() == adminDocRole(existing()) &&
+          normalizeRoleStr(incoming().role) == adminDocRole(existing()) &&
           adminDocActive(existing()) &&
           (!('active' in incoming()) || incoming().active == true) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'authProvider', 'lastLogin', 'note', 'active', 'email'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['id', 'name', 'role', 'authProvider', 'lastLogin', 'note', 'active', 'email'])
         )
       );
       allow delete: if isSuperAdmin() && isValidAdminDocId(id);

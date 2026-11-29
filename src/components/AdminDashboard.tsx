@@ -710,8 +710,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore, c
           };
           saveAdminUserToFirestore(primaryAdmin);
         }
+        const existingEmailDocIds = new Set(
+          adminsList
+            .filter((a) => a.id && a.email && a.id === a.email.toLowerCase().trim() && a.active !== false)
+            .map((a) => a.id)
+        );
         adminsList.forEach((adm) => {
-          if (adm.email && adm.id !== adm.email.toLowerCase().trim()) {
+          const admEmail = (adm.email || '').toLowerCase().trim();
+          if (admEmail && adm.id !== admEmail && !existingEmailDocIds.has(admEmail)) {
             saveAdminUserToFirestore(adm);
           }
         });

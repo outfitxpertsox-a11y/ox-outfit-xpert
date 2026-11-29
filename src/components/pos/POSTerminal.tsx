@@ -50,6 +50,7 @@ import {
   subscribeToPOSTransactions,
   subscribeToStockMovements,
   isBillArchived,
+  MAX_POS_BILL_ITEMS,
 } from '../../services/posService';
 import {
   subscribeToStoreProfile,
@@ -278,6 +279,13 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
           totalINR: (existing.quantity + 1) * unitPriceINR,
         };
         return updated;
+      }
+
+      if (prev.length >= MAX_POS_BILL_ITEMS) {
+        setErrorMessage(
+          `Maximum ${MAX_POS_BILL_ITEMS} products can be billed at a time. Complete this bill or remove an item first.`
+        );
+        return prev;
       }
 
       const unitCostPriceINR =
@@ -822,7 +830,7 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
                 CURRENT REGISTER BILL
               </span>
               <span className="text-xs font-mono font-bold text-emerald-400">
-                {billItems.length} {billItems.length === 1 ? 'ITEM' : 'ITEMS'}
+                {billItems.length} / {MAX_POS_BILL_ITEMS} {billItems.length === 1 ? 'ITEM' : 'ITEMS'}
               </span>
             </div>
             <button

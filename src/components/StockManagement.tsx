@@ -320,7 +320,7 @@ export const StockManagement: React.FC<StockManagementProps> = ({
 
     if (success) {
       onShowNotification(
-        `✓ Updated stock for "${selectedProductForSizes.product.name}" (${newTotalStock} total units across ${activeSizes.length} sizes).`
+        `Saved Successfully! Updated stock for "${selectedProductForSizes.product.name}" (${newTotalStock} total units across ${activeSizes.length} sizes).`
       );
       setSelectedProductForSizes(null);
       setModalError(null);

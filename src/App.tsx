@@ -536,13 +536,18 @@ export default function App() {
     setIsResolvingRole(true);
 
     const resolveRole = async () => {
+      const classifyRole = (rawRole: unknown): 'SUPER_ADMIN' | 'BILLING_STAFF' => {
+        const normalized = String(rawRole || '').toUpperCase().trim();
+        return normalized === 'BILLING_STAFF' || normalized === 'CASHIER' ? 'BILLING_STAFF' : 'SUPER_ADMIN';
+      };
+
       try {
         // 1. Direct document check by UID
         try {
           const uidSnap = await getDoc(doc(db, 'admins', currentUser.uid));
           if (!cancelled && uidSnap.exists() && uidSnap.data()?.active !== false) {
-            const r = uidSnap.data()?.role;
-            setUserStaffRole(r === 'BILLING_STAFF' || r === 'CASHIER' ? 'BILLING_STAFF' : 'SUPER_ADMIN');
+            setUserStaffRole(classifyRole(uidSnap.data()?.role));
+            syncAdminUserUid(currentUser.uid, cleanEmail);
             return;
           }
         } catch (_) {}
@@ -551,9 +556,7 @@ export default function App() {
         try {
           const emailSnap = await getDoc(doc(db, 'admins', cleanEmail));
           if (!cancelled && emailSnap.exists() && emailSnap.data()?.active !== false) {
-            const r = emailSnap.data()?.role;
-            const assignedRole = r === 'BILLING_STAFF' || r === 'CASHIER' ? 'BILLING_STAFF' : 'SUPER_ADMIN';
-            setUserStaffRole(assignedRole);
+            setUserStaffRole(classifyRole(emailSnap.data()?.role));
             syncAdminUserUid(currentUser.uid, cleanEmail);
             return;
           }
@@ -568,9 +571,7 @@ export default function App() {
             return (data.email || '').toLowerCase().trim() === cleanEmail && data.active !== false;
           });
           if (match) {
-            const role = match.data().role;
-            const assignedRole = role === 'BILLING_STAFF' || role === 'CASHIER' ? 'BILLING_STAFF' : 'SUPER_ADMIN';
-            setUserStaffRole(assignedRole);
+            setUserStaffRole(classifyRole(match.data().role));
             syncAdminUserUid(currentUser.uid, cleanEmail);
           } else {
             setUserStaffRole(null);

@@ -64,6 +64,11 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
     if (cleanEmail === MASTER_ADMIN) {
       userRole = 'SUPER_ADMIN';
     } else {
+      const classifyRole = (rawRole: unknown): 'SUPER_ADMIN' | 'BILLING_STAFF' => {
+        const normalized = String(rawRole || '').toUpperCase().trim();
+        return normalized === 'BILLING_STAFF' || normalized === 'CASHIER' ? 'BILLING_STAFF' : 'SUPER_ADMIN';
+      };
+
       // 1. Direct document check by UID or email (permitted by firestore.rules for authenticated user)
       if (auth.currentUser) {
         try {
@@ -71,8 +76,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
           if (directSnap.exists()) {
             const data = directSnap.data();
             if (data && data.active !== false) {
-              const role = data.role;
-              userRole = role === 'BILLING_STAFF' || role === 'CASHIER' ? 'BILLING_STAFF' : 'SUPER_ADMIN';
+              userRole = classifyRole(data.role);
             }
           }
         } catch (directErr) {
@@ -87,8 +91,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
           if (emailSnap.exists()) {
             const data = emailSnap.data();
             if (data && data.active !== false) {
-              const role = data.role;
-              userRole = role === 'BILLING_STAFF' || role === 'CASHIER' ? 'BILLING_STAFF' : 'SUPER_ADMIN';
+              userRole = classifyRole(data.role);
             }
           }
         } catch (emailErr) {
@@ -106,8 +109,7 @@ export const AdminAuthModal: React.FC<AdminAuthModalProps> = ({
               return (data.email || '').toLowerCase().trim() === cleanEmail && data.active !== false;
             });
             if (match) {
-              const role = match.data().role;
-              userRole = role === 'BILLING_STAFF' || role === 'CASHIER' ? 'BILLING_STAFF' : 'SUPER_ADMIN';
+              userRole = classifyRole(match.data().role);
             }
           }
         } catch (err) {
