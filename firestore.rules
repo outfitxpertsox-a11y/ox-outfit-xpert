@@ -76,9 +76,8 @@ service cloud.firestore {
     }
 
     function normalizeRoleStr(r) {
-      return (r.upper().trim() in ['SUPER_ADMIN', 'SUPER ADMIN', 'OWNER'])
-        ? 'SUPER_ADMIN'
-        : r.upper().trim();
+      let u = r.upper().trim();
+      return (u == 'SUPER_ADMIN' || u == 'SUPER ADMIN' || u == 'OWNER') ? 'SUPER_ADMIN' : u;
     }
 
     function adminDocRole(docData) {
@@ -88,13 +87,15 @@ service cloud.firestore {
     }
 
     function isSuperAdminDoc(docData) {
-      return adminDocActive(docData) &&
-        adminDocRole(docData) == 'SUPER_ADMIN';
+      let r = (('role' in docData) && docData.role is string) ? docData.role.upper().trim() : '';
+      return (!('active' in docData) || docData.active != false) &&
+        (r == 'SUPER_ADMIN' || r == 'SUPER ADMIN' || r == 'OWNER');
     }
 
     function isManagerAdminDoc(docData) {
-      return adminDocActive(docData) &&
-        !(adminDocRole(docData) in ['BILLING_STAFF', 'CASHIER']);
+      let r = (('role' in docData) && docData.role is string) ? docData.role.upper().trim() : '';
+      return (!('active' in docData) || docData.active != false) &&
+        r != 'BILLING_STAFF' && r != 'CASHIER';
     }
 
     function isSuperAdminById(docId) {
@@ -143,66 +144,61 @@ service cloud.firestore {
     // VALIDATION BLUEPRINTS (STANDALONE HELPERS)
     // ===============================================================
 
-    function isValidProductOptionalFields(data) {
-      return (!('subtitle' in data) || data.subtitle == null || (data.subtitle is string && data.subtitle.size() <= 500)) &&
-        (!('retailPriceINR' in data) || data.retailPriceINR == null || (data.retailPriceINR is number && data.retailPriceINR >= 0 && data.retailPriceINR <= 10000000)) &&
-        (!('costPriceINR' in data) || data.costPriceINR == null || (data.costPriceINR is number && data.costPriceINR >= 0 && data.costPriceINR <= 10000000)) &&
-        (!('price' in data) || data.price == null || (data.price is number && data.price >= 0 && data.price <= 10000000)) &&
-        (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 20000)) &&
-        (!('details' in data) || data.details == null || (data.details is list && data.details.size() <= 50)) &&
-        (!('sizes' in data) || data.sizes == null || (data.sizes is list && data.sizes.size() <= 30)) &&
-        (!('colors' in data) || data.colors == null || (data.colors is list && data.colors.size() <= 30)) &&
-        (!('variants' in data) || data.variants == null || (data.variants is list && data.variants.size() <= 50)) &&
-        (!('tags' in data) || data.tags == null || (data.tags is list && data.tags.size() <= 30)) &&
-        (!('stockCount' in data) || data.stockCount == null || (data.stockCount is number && data.stockCount >= 0 && data.stockCount <= 1000000)) &&
-        (!('initialStock' in data) || data.initialStock == null || (data.initialStock is number && data.initialStock >= 0 && data.initialStock <= 1000000)) &&
-        (!('lowStockThreshold' in data) || data.lowStockThreshold == null || (data.lowStockThreshold is number && data.lowStockThreshold >= 0 && data.lowStockThreshold <= 100000)) &&
-        (!('sizeStock' in data) || data.sizeStock == null || (data.sizeStock is map && data.sizeStock.size() <= 40)) &&
-        (!('sku' in data) || data.sku == null || (data.sku is string && data.sku.size() <= 80)) &&
-        (!('barcode' in data) || data.barcode == null || (data.barcode is string && data.barcode.size() <= 80)) &&
-        (!('fabric' in data) || data.fabric == null || (data.fabric is string && data.fabric.size() <= 200)) &&
-        (!('fit' in data) || data.fit == null || (data.fit is string && data.fit.size() <= 100)) &&
-        (!('hsnCode' in data) || data.hsnCode == null || (data.hsnCode is string && data.hsnCode.size() <= 32)) &&
-        (!('taxRate' in data) || data.taxRate == null || (data.taxRate is number && data.taxRate >= 0 && data.taxRate <= 100)) &&
-        (!('isNewArrival' in data) || data.isNewArrival == null || data.isNewArrival is bool) &&
-        (!('isBestSeller' in data) || data.isBestSeller == null || data.isBestSeller is bool) &&
-        (!('isLimitedDrop' in data) || data.isLimitedDrop == null || data.isLimitedDrop is bool) &&
-        (!('featured' in data) || data.featured == null || data.featured is bool) &&
-        (!('subtitleOverride' in data) || data.subtitleOverride == null || data.subtitleOverride is bool) &&
-        (!('active' in data) || data.active == null || data.active is bool) &&
-        (!('visible' in data) || data.visible == null || data.visible is bool) &&
-        (!('isLiveInventory' in data) || data.isLiveInventory == null || data.isLiveInventory is bool) &&
-        (!('dataSource' in data) || data.dataSource == null || (data.dataSource is string && data.dataSource.size() <= 64)) &&
-        (!('createdAt' in data) || data.createdAt == null || data.createdAt is timestamp || (data.createdAt is string && data.createdAt.size() <= 64)) &&
-        (!('updatedAt' in data) || data.updatedAt == null || data.updatedAt is timestamp || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    function isAllowedProductKeys(data) {
+      return data.keys().hasOnly([
+        'id', 'name', 'subtitle', 'priceUSD', 'retailPriceINR', 'costPriceINR', 'price',
+        'category', 'images', 'description', 'details', 'fabric', 'fit', 'sizes', 'colors',
+        'isNewArrival', 'isBestSeller', 'isLimitedDrop', 'initialStock', 'stockCount',
+        'lowStockThreshold', 'sizeStock', 'featured', 'sku', 'barcode', 'taxRate', 'hsnCode',
+        'variants', 'subtitleOverride', 'active', 'visible', 'isLiveInventory', 'dataSource',
+        'tags', 'createdAt', 'updatedAt'
+      ]);
     }
 
     function isValidProductCreate(data) {
       return data.keys().hasAll(['id', 'name', 'priceUSD', 'category', 'images']) &&
-        data.keys().hasOnly([
-          'id', 'name', 'subtitle', 'priceUSD', 'retailPriceINR', 'costPriceINR', 'price',
-          'category', 'images', 'description', 'details', 'fabric', 'fit', 'sizes', 'colors',
-          'isNewArrival', 'isBestSeller', 'isLimitedDrop', 'initialStock', 'stockCount',
-          'lowStockThreshold', 'sizeStock', 'featured', 'sku', 'barcode', 'taxRate', 'hsnCode',
-          'variants', 'subtitleOverride', 'active', 'visible', 'isLiveInventory', 'dataSource',
-          'tags', 'createdAt', 'updatedAt'
-        ]) &&
+        isAllowedProductKeys(data) &&
         data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
-        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
         data.priceUSD is number && data.priceUSD >= 0 && data.priceUSD <= 10000000 &&
         data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
         data.images is list && data.images.size() >= 1 && data.images.size() <= 20 && data.images[0] is string &&
-        isValidProductOptionalFields(data);
+        isValidProductUpdate(data);
     }
 
-    // Standalone update validator: strictly checks types & bounds on all present fields while tolerating legacy sparse docs during partial stock updates
+    function isOptNum(data, key, maxVal) {
+      let v = data.get(key, 0);
+      return v == null || (v is number && v >= 0 && v <= maxVal);
+    }
+
+    function isOptStr(data, key, maxLen) {
+      let v = data.get(key, '');
+      return v == null || (v is string && v.size() <= maxLen);
+    }
+
+    // Compact low-expression update validator (stays far below Firestore's 1,000-expression cap even on 28-field docs)
     function isValidProductUpdate(data) {
+      let imgs = data.get('images', []);
+      let szs = data.get('sizes', []);
+      let ss = data.get('sizeStock', {});
+      let upd = data.get('updatedAt', '');
       return ('name' in data) && data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
-        (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128)) &&
-        (!('priceUSD' in data) || data.priceUSD == null || (data.priceUSD is number && data.priceUSD >= 0 && data.priceUSD <= 10000000)) &&
-        (!('category' in data) || data.category == null || (data.category is string && data.category.size() >= 1 && data.category.size() <= 80)) &&
-        (!('images' in data) || data.images == null || (data.images is list && data.images.size() <= 20 && (data.images.size() == 0 || data.images[0] is string))) &&
-        isValidProductOptionalFields(data);
+        isOptNum(data, 'priceUSD', 10000000) &&
+        isOptNum(data, 'retailPriceINR', 10000000) &&
+        isOptNum(data, 'costPriceINR', 10000000) &&
+        isOptNum(data, 'price', 10000000) &&
+        isOptNum(data, 'stockCount', 1000000) &&
+        isOptNum(data, 'initialStock', 1000000) &&
+        isOptNum(data, 'lowStockThreshold', 100000) &&
+        isOptNum(data, 'taxRate', 100) &&
+        isOptStr(data, 'category', 80) &&
+        isOptStr(data, 'subtitle', 500) &&
+        isOptStr(data, 'description', 20000) &&
+        isOptStr(data, 'sku', 80) &&
+        isOptStr(data, 'barcode', 80) &&
+        (imgs == null || (imgs is list && imgs.size() <= 20)) &&
+        (szs == null || (szs is list && szs.size() <= 30)) &&
+        (ss == null || (ss is map && ss.size() <= 40)) &&
+        (upd == null || upd is timestamp || (upd is string && upd.size() <= 64));
     }
 
     function isValidCategoryFields(data) {
@@ -516,24 +512,23 @@ service cloud.firestore {
       allow get: if isValidId(id);
       allow list: if true;
       allow create: if isStoreManager() && isValidId(id) && isValidProductCreate(incoming()) && incoming().id == id;
-      allow update: if isValidId(id) && isValidProductUpdate(incoming()) &&
-        (!('id' in incoming()) || incoming().id == id) && (
+      allow update: if isValidId(id) &&
+        isValidProductUpdate(incoming()) &&
+        isAllowedProductKeys(incoming()) &&
+        (!('id' in incoming()) || incoming().id == id) &&
+        (!('id' in existing()) || incoming().id == existing().id) && (
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['stockCount', 'sizeStock']) &&
             ('stockCount' in incoming()) && incoming().stockCount is number && incoming().stockCount >= 0 &&
             (!('stockCount' in existing()) || !(existing().stockCount is number) || incoming().stockCount <= existing().stockCount)
           ) ||
-          (isStoreManager() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'id', 'name', 'subtitle', 'priceUSD', 'retailPriceINR', 'costPriceINR', 'price',
-            'category', 'images', 'description', 'details', 'fabric', 'fit', 'sizes', 'colors',
-            'isNewArrival', 'isBestSeller', 'isLimitedDrop', 'initialStock', 'stockCount',
-            'lowStockThreshold', 'sizeStock', 'featured', 'sku', 'barcode', 'taxRate', 'hsnCode',
-            'variants', 'subtitleOverride', 'active', 'visible', 'isLiveInventory', 'dataSource',
-            'tags', 'createdAt', 'updatedAt'
-          ])) ||
-          (isStaff() && incoming().diff(existing()).affectedKeys().hasOnly([
-            'stockCount', 'sizeStock', 'costPriceINR', 'sizes', 'lowStockThreshold', 'initialStock', 'updatedAt'
-          ]))
+          isStoreManager() ||
+          (
+            isStaff() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'stockCount', 'sizeStock', 'costPriceINR', 'sizes', 'lowStockThreshold', 'initialStock', 'updatedAt'
+            ])
+          )
         );
       allow delete: if isStoreManager() && isValidId(id);
     }
@@ -542,12 +537,7 @@ service cloud.firestore {
       allow get: if isValidId(id);
       allow list: if true;
       allow create: if isStoreManager() && isValidId(id) && isValidCategoryCreate(incoming()) && incoming().id == id;
-      allow update: if isStoreManager() && isValidId(id) && isValidCategoryFields(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'slug', 'image', 'description', 'defaultSubtitle',
-          'itemCount', 'formerNames', 'formerSlugs', 'displayOrder',
-          'showOnHomepage', 'showOnMenu', 'showInShopMenu', 'createdAt', 'updatedAt'
-        ]);
+      allow update: if isStoreManager() && isValidId(id) && isValidCategoryCreate(incoming()) && incoming().id == existing().id;
       allow delete: if isStoreManager() && isValidId(id);
     }
 
@@ -555,8 +545,7 @@ service cloud.firestore {
       allow get: if isValidId(id);
       allow list: if true;
       allow create: if isStoreManager() && isValidId(id) && isValidHero(incoming());
-      allow update: if isStoreManager() && isValidId(id) && isValidHero(incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['imageUrl', 'title', 'subtitle', 'buttonText', 'badgeText', 'updatedAt']);
+      allow update: if isStoreManager() && isValidId(id) && isValidHero(incoming());
       allow delete: if isStoreManager() && isValidId(id);
     }
 
@@ -565,12 +554,7 @@ service cloud.firestore {
       allow get: if isValidId(id);
       allow list: if true;
       allow create: if isStoreManager() && isValidId(id) && isValidLookCreate(incoming()) && incoming().id == id;
-      allow update: if isStoreManager() && isValidId(id) && isValidLookFields(incoming()) && incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'imageUrl', 'shirtProductId', 'trouserProductId',
-          'displayOrder', 'visible', 'allowItemChange', 'description',
-          'createdAt', 'updatedAt'
-        ]);
+      allow update: if isStoreManager() && isValidId(id) && isValidLookCreate(incoming()) && incoming().id == existing().id;
       allow delete: if isStoreManager() && isValidId(id);
     }
 
