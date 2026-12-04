@@ -85,7 +85,6 @@ interface CheckoutModalProps {
   cartItems: CartItem[];
   allProducts?: Product[];
   currency: CurrencyConfig;
-  promoCode?: string;
   currentUser?: { uid?: string; email?: string | null; displayName?: string | null; isAnonymous?: boolean } | null;
   onOrderComplete: (orderDetails: OrderDetails) => void;
   comboDiscountAmountINR?: number;
@@ -97,7 +96,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   cartItems,
   allProducts,
   currency,
-  promoCode,
   currentUser,
   onOrderComplete,
   comboDiscountAmountINR,
@@ -266,18 +264,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const [createdOrder, setCreatedOrder] = useState<OrderDetails | null>(null);
 
-  let discountMultiplier = 0;
-  if (promoCode) {
-    const code = promoCode.trim().toUpperCase();
-    if (code === 'OXLAUNCH' || code === 'OX10' || code === 'SAINT10' || code === 'WELCOME10') {
-      discountMultiplier = 0.1;
-    } else if (code === 'OX20' || code === 'SAINT20' || code === 'VIP20') {
-      discountMultiplier = 0.2;
-    } else if (code === 'FREESHIP') {
-      discountMultiplier = 0.05;
-    }
-  }
-
   // Dynamically resolve each cart item against live allProducts or local storage cache
   // so any price updates made in the Admin page immediately reflect here
   const activeCartItems: CartItem[] = useMemo(() => {
@@ -330,14 +316,22 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     return calculateComboDiscount(activeCartItems, looks, resolvedDiscountINR);
   }, [activeCartItems, looks, resolvedDiscountINR]);
 
+  // Automatic 10% discount on orders ₹5,000 or above
+  const ORDER_DISCOUNT_THRESHOLD_INR = 5000;
+  const ORDER_DISCOUNT_RATE = 0.1;
+  const isOrderDiscountQualified = rawSubtotalINR >= ORDER_DISCOUNT_THRESHOLD_INR;
+  const orderDiscountINR = isOrderDiscountQualified
+    ? Math.round(rawSubtotalINR * ORDER_DISCOUNT_RATE)
+    : 0;
+
   const comboDiscountINR = comboDiscountResult.discountINR;
-  const promoDiscountINR = Math.round(rawSubtotalINR * discountMultiplier);
-  const totalDiscountINR = comboDiscountINR + promoDiscountINR;
+  const totalDiscountINR = comboDiscountINR + orderDiscountINR;
   const discountedSubtotalINR = Math.max(0, rawSubtotalINR - totalDiscountINR);
 
   const displayRawSubtotal = Math.round(rawSubtotalINR * currency.rate);
   const displayComboDiscount = Math.round(comboDiscountINR * currency.rate);
-  const displayPromoDiscount = Math.round(promoDiscountINR * currency.rate);
+  const displayOrderDiscount = Math.round(orderDiscountINR * currency.rate);
+  const displayOrderDiscountThreshold = Math.round(ORDER_DISCOUNT_THRESHOLD_INR * currency.rate);
   const displaySubtotal = Math.round(discountedSubtotalINR * currency.rate);
 
   // Delivery rules calculation
@@ -453,7 +447,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             userId: verifiedUserId,
             customerInfo: checkoutCustomerInfo,
             items: sanitizedCartItems,
-            promoCode,
             expectedTotalINR: displayTotal,
             expectedTotalPaise,
           }),
@@ -496,7 +489,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               total: displayTotal,
               discount: totalDiscountINR,
               comboDiscount: comboDiscountINR,
-              promoCode: promoCode || null,
+              promoCode: null,
             },
           })
         );
@@ -564,7 +557,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               createdAt: new Date().toISOString(),
               discountINR: totalDiscountINR,
               comboDiscountINR: comboDiscountINR,
-              promoCode: promoCode || undefined,
             };
 
             let confirmedDetails: OrderDetails = orderPayload;
@@ -588,7 +580,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   total: displayTotal,
                   discount: totalDiscountINR,
                   comboDiscount: comboDiscountINR,
-                  promoCode: promoCode || undefined,
                 }),
               });
 
@@ -1084,9 +1075,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <div className="bg-neutral-50 p-3.5 rounded-lg border border-neutral-200 text-xs space-y-2">
                   <div className="flex justify-between text-neutral-600">
                     <span className="font-normal">
-                      {comboDiscountINR > 0 ? 'Original Subtotal' : 'Subtotal'}
+                      {totalDiscountINR > 0 ? 'Original Subtotal' : 'Subtotal'}
                     </span>
-                    <span className={`font-normal ${comboDiscountINR > 0 ? 'line-through text-neutral-400' : 'text-neutral-900'}`}>
+                    <span className={`font-normal ${totalDiscountINR > 0 ? 'line-through text-neutral-400' : 'text-neutral-900'}`}>
                       {currency.symbol}{displayRawSubtotal.toLocaleString()}
                     </span>
                   </div>
@@ -1107,17 +1098,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </div>
                   )}
 
-                  {/* Promo Code Discount */}
-                  {promoDiscountINR > 0 && (
-                    <div className="flex justify-between text-emerald-700 text-[11px] sm:text-xs">
-                      <span className="font-normal">Promo Discount ({promoCode?.trim().toUpperCase()})</span>
-                      <span className="font-semibold">
-                        -{currency.symbol}{displayPromoDiscount.toLocaleString()}
+                  {/* Automatic 10% Discount (Orders ₹5,000+) */}
+                  {orderDiscountINR > 0 && (
+                    <div className="flex items-center justify-between text-emerald-700 bg-emerald-50/90 px-2.5 py-1.5 rounded border border-emerald-200 text-[11px] sm:text-xs font-medium">
+                      <span className="font-medium">
+                        10% Discount (Orders {currency.symbol}{displayOrderDiscountThreshold.toLocaleString()}+)
+                      </span>
+                      <span className="font-bold">
+                        -{currency.symbol}{displayOrderDiscount.toLocaleString()}
                       </span>
                     </div>
                   )}
 
-                  {comboDiscountINR > 0 && (
+                  {totalDiscountINR > 0 && (
                     <div className="flex justify-between text-neutral-600">
                       <span className="font-normal">Discounted Subtotal</span>
                       <span className="font-semibold text-neutral-900">

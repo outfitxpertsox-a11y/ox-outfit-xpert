@@ -281,7 +281,6 @@ export default function App() {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
-  const [checkoutPromoCode, setCheckoutPromoCode] = useState<string>('');
   const [isGlobalSizeGuideOpen, setIsGlobalSizeGuideOpen] = useState(false);
 
   // Quick View Product Modal State
@@ -1111,7 +1110,6 @@ export default function App() {
   const handleOrderComplete = (details: OrderDetails) => {
     setCartItems([]);
     clearCartStorage(userId);
-    setCheckoutPromoCode('');
     showToast(`Order #${details.orderId} confirmed! Receipt sent to your email.`);
   };
 
@@ -1899,8 +1897,7 @@ export default function App() {
         onRemoveItem={handleRemoveFromCart}
         looks={looksList}
         comboDiscountAmountINR={websiteCustomization.text.shopTheLookDiscountINR ?? 100}
-        onProceedToCheckout={(promo) => {
-          setCheckoutPromoCode(promo || '');
+        onProceedToCheckout={() => {
           setIsCheckoutOpen(true);
         }}
       />
@@ -1925,7 +1922,6 @@ export default function App() {
         cartItems={cartItems}
         allProducts={productsList}
         currency={currencyConfig}
-        promoCode={checkoutPromoCode}
         currentUser={currentUser}
         onOrderComplete={handleOrderComplete}
         comboDiscountAmountINR={websiteCustomization.text.shopTheLookDiscountINR ?? 100}

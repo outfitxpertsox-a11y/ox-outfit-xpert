@@ -17,7 +17,7 @@ interface ShoppingBagDrawerProps {
   currency: CurrencyConfig;
   onUpdateQuantity: (index: number, newQty: number) => void;
   onRemoveItem: (index: number) => void;
-  onProceedToCheckout: (appliedPromo?: string) => void;
+  onProceedToCheckout: () => void;
   looks?: ShopTheLookItem[];
   comboDiscountAmountINR?: number;
 }
@@ -34,9 +34,6 @@ export const ShoppingBagDrawer: React.FC<ShoppingBagDrawerProps> = ({
   looks: looksProp,
   comboDiscountAmountINR,
 }) => {
-  const [promoCode, setPromoCode] = useState('');
-  const [appliedDiscount, setAppliedDiscount] = useState(0); // e.g., 0.1 for 10% off
-  const [promoMessage, setPromoMessage] = useState<{ text: string; isError: boolean } | null>(null);
   const [deliverySettings, setDeliverySettings] = useState<DeliverySettings | null>(null);
   const [internalLooks, setInternalLooks] = useState<ShopTheLookItem[]>(() => {
     if (typeof window !== 'undefined') {
@@ -120,15 +117,30 @@ export const ShoppingBagDrawer: React.FC<ShoppingBagDrawerProps> = ({
     return calculateComboDiscount(activeCartItems, activeLooks, resolvedDiscountINR);
   }, [activeCartItems, activeLooks, resolvedDiscountINR]);
 
+  // Automatic 10% discount on orders ₹5,000 or above
+  const ORDER_DISCOUNT_THRESHOLD_INR = 5000;
+  const ORDER_DISCOUNT_RATE = 0.1;
+  const isOrderDiscountQualified = rawSubtotalINR >= ORDER_DISCOUNT_THRESHOLD_INR;
+  const orderDiscountINR = isOrderDiscountQualified
+    ? Math.round(rawSubtotalINR * ORDER_DISCOUNT_RATE)
+    : 0;
+
   const comboDiscountINR = comboDiscountResult.discountINR;
-  const promoDiscountINR = Math.round(rawSubtotalINR * appliedDiscount);
-  const totalDiscountINR = comboDiscountINR + promoDiscountINR;
+  const totalDiscountINR = comboDiscountINR + orderDiscountINR;
   const finalSubtotalINR = Math.max(0, rawSubtotalINR - totalDiscountINR);
 
   const displayRawSubtotal = Math.round(rawSubtotalINR * currency.rate);
   const displayComboDiscount = Math.round(comboDiscountINR * currency.rate);
-  const displayPromoDiscount = Math.round(promoDiscountINR * currency.rate);
+  const displayOrderDiscount = Math.round(orderDiscountINR * currency.rate);
   const displaySubtotal = Math.round(finalSubtotalINR * currency.rate);
+
+  const displayOrderDiscountThreshold = Math.round(ORDER_DISCOUNT_THRESHOLD_INR * currency.rate);
+  const amountToOrderDiscount = Math.max(0, displayOrderDiscountThreshold - displayRawSubtotal);
+  const orderDiscountProgressPercent = isOrderDiscountQualified
+    ? 100
+    : displayRawSubtotal <= 0
+    ? 0
+    : Math.min(100, Math.max(8, (displayRawSubtotal / Math.max(1, displayOrderDiscountThreshold)) * 100));
 
   // Delivery rules - exactly based on admin configured threshold (default: 1000)
   const freeShippingThreshold = deliverySettings
@@ -148,11 +160,6 @@ export const ShoppingBagDrawer: React.FC<ShoppingBagDrawerProps> = ({
 
   const totalAmount = displaySubtotal + deliveryFee;
 
-  const amountToFreeShipping = Math.max(0, freeShippingThreshold - displaySubtotal);
-  const freeShippingProgressPercent = isFreeDeliveryQualified
-    ? 100
-    : Math.min(100, Math.max(8, (displaySubtotal / Math.max(1, freeShippingThreshold)) * 100));
-
   // Check for any stock issues in cart
   const itemsWithStockIssues = useMemo(() => {
     return cartItems.filter((item) => {
@@ -160,26 +167,6 @@ export const ShoppingBagDrawer: React.FC<ShoppingBagDrawerProps> = ({
       return availableStock <= 0 || item.quantity > availableStock;
     });
   }, [cartItems]);
-
-  const handleApplyPromo = (e: React.FormEvent) => {
-    e.preventDefault();
-    setPromoMessage(null);
-    const code = promoCode.trim().toUpperCase();
-    if (!code) return;
-
-    if (code === 'OXLAUNCH' || code === 'OX10' || code === 'SAINT10' || code === 'WELCOME10') {
-      setAppliedDiscount(0.1);
-      setPromoMessage({ text: 'Promo code applied! 10% off', isError: false });
-    } else if (code === 'OX20' || code === 'SAINT20' || code === 'VIP20') {
-      setAppliedDiscount(0.2);
-      setPromoMessage({ text: 'VIP code applied! 20% off', isError: false });
-    } else if (code === 'FREESHIP') {
-      setAppliedDiscount(0.05);
-      setPromoMessage({ text: 'Code applied! Extra discount + Free Delivery', isError: false });
-    } else {
-      setPromoMessage({ text: 'Invalid promo code', isError: true });
-    }
-  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -230,20 +217,24 @@ export const ShoppingBagDrawer: React.FC<ShoppingBagDrawerProps> = ({
               </div>
             </div>
 
-            {/* Free Shipping Progress Banner */}
+            {/* ₹5,000+ 10% Discount Progress Banner */}
             <div className="px-6 py-4 bg-white border-b border-neutral-100 space-y-2">
               <div className="flex items-center space-x-1.5 text-emerald-700 text-xs sm:text-sm font-medium">
                 <ShieldCheck className="w-4 h-4 text-emerald-600 stroke-[2] flex-shrink-0" />
                 <span>
-                  {isFreeDeliveryQualified
-                    ? 'You qualify for Free Shipping!'
-                    : `Add ${currency.symbol}${amountToFreeShipping.toLocaleString()} more for Free Shipping!`}
+                  {isOrderDiscountQualified
+                    ? `10% Discount Unlocked! You save ${currency.symbol}${displayOrderDiscount.toLocaleString()} (Orders ${currency.symbol}${displayOrderDiscountThreshold.toLocaleString()}+)`
+                    : displayRawSubtotal <= 0
+                    ? `Add ${currency.symbol}${displayOrderDiscountThreshold.toLocaleString()} or above for 10% discount!`
+                    : `Add ${currency.symbol}${amountToOrderDiscount.toLocaleString()} more for 10% discount! (Orders ${currency.symbol}${displayOrderDiscountThreshold.toLocaleString()}+)`}
                 </span>
               </div>
               <div className="w-full h-1 bg-neutral-200 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-black transition-all duration-500 rounded-full"
-                  style={{ width: `${freeShippingProgressPercent}%` }}
+                  className={`h-full transition-all duration-500 rounded-full ${
+                    isOrderDiscountQualified ? 'bg-emerald-600' : 'bg-black'
+                  }`}
+                  style={{ width: `${orderDiscountProgressPercent}%` }}
                 />
               </div>
             </div>
@@ -381,40 +372,13 @@ export const ShoppingBagDrawer: React.FC<ShoppingBagDrawerProps> = ({
             {/* Footer Summary & Checkout */}
             {cartItems.length > 0 && (
               <div className="p-6 border-t border-neutral-100 bg-white space-y-4">
-                {/* Promo Code Form */}
-                <form onSubmit={handleApplyPromo} className="flex space-x-2">
-                  <input
-                    type="text"
-                    value={promoCode}
-                    onChange={(e) => setPromoCode(e.target.value)}
-                    placeholder="Promo Code (OXLAUNCH)"
-                    className="flex-1 bg-white border border-neutral-200 rounded-md px-3.5 py-2.5 text-xs sm:text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-neutral-400 uppercase"
-                  />
-                  <button
-                    type="submit"
-                    className="px-6 py-2.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-900 rounded-md text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer flex-shrink-0"
-                  >
-                    APPLY
-                  </button>
-                </form>
-
-                {promoMessage && (
-                  <p
-                    className={`text-[11px] font-normal ${
-                      promoMessage.isError ? 'text-red-500' : 'text-emerald-700'
-                    }`}
-                  >
-                    {promoMessage.text}
-                  </p>
-                )}
-
                 {/* Subtotal & Delivery Breakdown */}
-                <div className="space-y-2 pt-2 border-t border-neutral-100 text-sm">
+                <div className="space-y-2 text-sm">
                   <div className="flex justify-between text-neutral-600">
                     <span className="font-normal">
-                      {comboDiscountINR > 0 ? 'Original Subtotal' : 'Subtotal'}
+                      {totalDiscountINR > 0 ? 'Original Subtotal' : 'Subtotal'}
                     </span>
-                    <span className={`font-normal ${comboDiscountINR > 0 ? 'line-through text-neutral-400' : 'text-neutral-900'}`}>
+                    <span className={`font-normal ${totalDiscountINR > 0 ? 'line-through text-neutral-400' : 'text-neutral-900'}`}>
                       {currency.symbol}{displayRawSubtotal.toLocaleString()}
                     </span>
                   </div>
@@ -435,17 +399,19 @@ export const ShoppingBagDrawer: React.FC<ShoppingBagDrawerProps> = ({
                     </div>
                   )}
 
-                  {/* Promo Code Discount */}
-                  {promoDiscountINR > 0 && (
-                    <div className="flex justify-between text-emerald-700 text-xs sm:text-sm">
-                      <span className="font-normal">Promo Discount ({promoCode.trim().toUpperCase()})</span>
-                      <span className="font-semibold">
-                        -{currency.symbol}{displayPromoDiscount.toLocaleString()}
+                  {/* Automatic 10% Discount (Orders ₹5,000+) */}
+                  {orderDiscountINR > 0 && (
+                    <div className="flex items-center justify-between text-emerald-700 bg-emerald-50/90 px-2.5 py-1.5 rounded-lg border border-emerald-200 text-xs sm:text-sm font-medium">
+                      <span className="font-medium">
+                        10% Discount (Orders {currency.symbol}{displayOrderDiscountThreshold.toLocaleString()}+)
+                      </span>
+                      <span className="font-bold">
+                        -{currency.symbol}{displayOrderDiscount.toLocaleString()}
                       </span>
                     </div>
                   )}
 
-                  {comboDiscountINR > 0 && (
+                  {totalDiscountINR > 0 && (
                     <div className="flex justify-between text-neutral-600">
                       <span className="font-normal">Discounted Subtotal</span>
                       <span className="font-semibold text-neutral-900">
@@ -486,7 +452,7 @@ export const ShoppingBagDrawer: React.FC<ShoppingBagDrawerProps> = ({
                   disabled={itemsWithStockIssues.length > 0}
                   onClick={() => {
                     if (itemsWithStockIssues.length > 0) return;
-                    onProceedToCheckout(appliedDiscount > 0 && promoCode.trim() ? promoCode.trim() : undefined);
+                    onProceedToCheckout();
                     onClose();
                   }}
                   className={`w-full py-4 text-xs font-bold uppercase tracking-widest rounded-none transition-colors flex items-center justify-center space-x-2 shadow-sm ${

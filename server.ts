@@ -959,18 +959,12 @@ app.post('/api/payment/create-order', async (req: Request, res: Response) => {
     const comboDiscountResult = calculateComboDiscount(verifiedItems, activeLooks, comboDiscountPerPair);
     const comboDiscountINR = comboDiscountResult.discountINR;
 
-    // 2. Validate promo code discount
-    let promoDiscountINR = 0;
-    if (promoCode) {
-      const code = promoCode.trim().toUpperCase();
-      if (code === 'OX10' || code === 'OXLAUNCH' || code === 'WELCOME10' || code === 'SAINT10') {
-        promoDiscountINR = Math.round(calculatedSubtotalINR * 0.1);
-      } else if (code === 'OX20' || code === 'VIP20' || code === 'SAINT20') {
-        promoDiscountINR = Math.round(calculatedSubtotalINR * 0.2);
-      } else if (code === 'FREESHIP') {
-        promoDiscountINR = Math.round(calculatedSubtotalINR * 0.05);
-      }
-    }
+    // 2. Automatic 10% discount on orders ₹5,000 or above (OXLAUNCH promo code removed)
+    const ORDER_DISCOUNT_THRESHOLD_INR = 5000;
+    const ORDER_DISCOUNT_RATE = 0.1;
+    const promoDiscountINR = calculatedSubtotalINR >= ORDER_DISCOUNT_THRESHOLD_INR
+      ? Math.round(calculatedSubtotalINR * ORDER_DISCOUNT_RATE)
+      : 0;
 
     const totalDiscountINR = comboDiscountINR + promoDiscountINR;
     const discountedSubtotal = Math.max(0, calculatedSubtotalINR - totalDiscountINR);
