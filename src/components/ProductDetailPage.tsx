@@ -98,8 +98,76 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       // Scroll to top
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 
-      // Update page title for SEO & sharing
-      document.title = `${product.name} | OX - Outfit Xpert`;
+      // Update page title & client-side SEO metadata for in-app navigation
+      const pageTitle = `${product.name} | OX - Outfit Xpert`;
+      document.title = pageTitle;
+
+      const cleanDesc = (product.description || '')
+        .replace(/Premium atelier product\./gi, 'Premium OX product.')
+        .replace(/Premium atelier product/gi, 'Premium OX product')
+        .replace(/\s+/g, ' ')
+        .trim() || `${product.name} by OX - Outfit Xpert.`;
+
+      const origin =
+        typeof window !== 'undefined' &&
+        (window.location.hostname === 'outfitxpert.com' ||
+          window.location.hostname === 'www.outfitxpert.com' ||
+          window.location.hostname === 'localhost' ||
+          window.location.hostname === '127.0.0.1')
+          ? 'https://www.outfitxpert.com'
+          : typeof window !== 'undefined'
+          ? window.location.origin
+          : 'https://www.outfitxpert.com';
+
+      const canonicalUrl = `${origin}${getProductUrl(product)}`;
+      const primaryImg = Array.isArray(product.images)
+        ? product.images.find((img) => typeof img === 'string' && img.trim().length > 0)?.trim() || ''
+        : '';
+
+      let absoluteImageUrl = '';
+      if (primaryImg.startsWith('data:image/')) {
+        const mimeMatch = primaryImg.match(/^data:image\/([a-zA-Z0-9.+-]+);base64,/i);
+        const rawExt = mimeMatch ? mimeMatch[1].toLowerCase() : 'jpeg';
+        const ext = rawExt === 'jpeg' ? 'jpg' : rawExt;
+        absoluteImageUrl = `${origin}/api/product-image/${encodeURIComponent(product.id)}.${ext}`;
+      } else if (/^https?:\/\//i.test(primaryImg)) {
+        absoluteImageUrl = primaryImg.replace(/^http:\/\//i, 'https://');
+      } else if (primaryImg.startsWith('/') && !/favicon|apple-touch-icon/i.test(primaryImg)) {
+        absoluteImageUrl = `${origin}${primaryImg}`;
+      }
+
+      const setMeta = (selector: string, attrName: 'name' | 'property', attrVal: string, content: string) => {
+        if (!content) return;
+        let el = document.head.querySelector(selector) as HTMLMetaElement | null;
+        if (!el) {
+          el = document.createElement('meta');
+          el.setAttribute(attrName, attrVal);
+          document.head.appendChild(el);
+        }
+        el.setAttribute('content', content);
+      };
+
+      setMeta('meta[name="description"]', 'name', 'description', cleanDesc);
+      setMeta('meta[property="og:type"]', 'property', 'og:type', 'product');
+      setMeta('meta[property="og:title"]', 'property', 'og:title', pageTitle);
+      setMeta('meta[property="og:description"]', 'property', 'og:description', cleanDesc);
+      setMeta('meta[property="og:url"]', 'property', 'og:url', canonicalUrl);
+      setMeta('meta[name="twitter:title"]', 'name', 'twitter:title', pageTitle);
+      setMeta('meta[name="twitter:description"]', 'name', 'twitter:description', cleanDesc);
+
+      if (absoluteImageUrl) {
+        setMeta('meta[property="og:image"]', 'property', 'og:image', absoluteImageUrl);
+        setMeta('meta[property="og:image:secure_url"]', 'property', 'og:image:secure_url', absoluteImageUrl);
+        setMeta('meta[name="twitter:image"]', 'name', 'twitter:image', absoluteImageUrl);
+      }
+
+      let canonicalLink = document.head.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+      if (!canonicalLink) {
+        canonicalLink = document.createElement('link');
+        canonicalLink.setAttribute('rel', 'canonical');
+        document.head.appendChild(canonicalLink);
+      }
+      canonicalLink.setAttribute('href', canonicalUrl);
     }
   }, [product?.id]);
 

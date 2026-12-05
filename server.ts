@@ -14,6 +14,14 @@ import { Product, CartItem, OrderDetails, RazorpaySettings, DeliverySettings, St
 import { calculateComboDiscount } from './src/utils/comboDiscount';
 import { DEFAULT_LOOKS } from './src/constants/lookDefaults';
 import { DEFAULT_PRODUCTS } from './src/constants/catalogDefaults';
+import {
+  extractProductIdFromSlug,
+  fetchProductByIdFromFirestore,
+  extractPrimaryProductImage,
+  resolveProductForSeo,
+  resolvePublicOrigin,
+  injectProductSeoIntoHtml,
+} from './api/_productSeo.mjs';
 
 dotenv.config();
 
@@ -395,6 +403,55 @@ app.get('/api/health', (_req: Request, res: Response) => {
     timestamp: new Date().toISOString(),
     service: 'OX Atelier Backend',
   });
+});
+
+// 1b. Public product primary image endpoint for OpenGraph / Twitter / Wishlink crawlers
+app.get('/api/product-image/:id', async (req: Request, res: Response) => {
+  try {
+    const productId = extractProductIdFromSlug(req.params.id);
+    if (!productId) {
+      return res.status(400).type('text/plain').send('Invalid product ID');
+    }
+
+    const product = await fetchProductByIdFromFirestore(productId);
+    if (!product) {
+      return res.status(404).type('text/plain').send('Product not found');
+    }
+
+    const primaryImage = extractPrimaryProductImage(product);
+    if (!primaryImage) {
+      return res.status(404).type('text/plain').send('Product image not available');
+    }
+
+    if (primaryImage.kind === 'url') {
+      res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
+      return res.redirect(302, primaryImage.url);
+    }
+
+    if (primaryImage.kind === 'relative') {
+      const origin = resolvePublicOrigin(req);
+      res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400');
+      return res.redirect(302, `${origin}${primaryImage.path}`);
+    }
+
+    if (primaryImage.etag && req.headers['if-none-match'] === primaryImage.etag) {
+      return res.status(304).end();
+    }
+
+    res.status(200);
+    res.setHeader('Content-Type', primaryImage.mimeType);
+    res.setHeader('Content-Length', String(primaryImage.buffer.length));
+    res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (primaryImage.etag) {
+      res.setHeader('ETag', primaryImage.etag);
+    }
+    return res.send(primaryImage.buffer);
+  } catch (err: any) {
+    console.error('[Server SEO Image Error]', err?.message || err);
+    return res.status(500).type('text/plain').send('Failed to load product image');
+  }
 });
 
 // 2. Public payment configuration (Razorpay active, Cash on Delivery removed)
@@ -2081,6 +2138,23 @@ app.post('/api/payment/webhook', async (req: Request, res: Response) => {
  * VITE SPA MIDDLEWARE / STATIC ASSETS
  * ============================================================================
  */
+async function renderProductSeoHtml(
+  baseHtml: string,
+  slugOrId: string,
+  req: Request
+): Promise<string> {
+  try {
+    if (!slugOrId) return baseHtml;
+    const product = await resolveProductForSeo(slugOrId);
+    if (!product) return baseHtml;
+    const siteOrigin = resolvePublicOrigin(req);
+    return injectProductSeoIntoHtml(baseHtml, product, siteOrigin);
+  } catch (err: any) {
+    console.warn('[Server SEO Warning] Falling back to base HTML:', err?.message || err);
+    return baseHtml;
+  }
+}
+
 async function startServer() {
   if (!isProduction) {
     // Development Mode: Mount Vite in middleware mode
@@ -2089,13 +2163,65 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+
+    // Inject dynamic product-specific SEO/OG metadata on initial HTML response in dev mode
+    const devIndexHtmlPath = path.resolve(process.cwd(), 'index.html');
+    app.get(['/product/:slug', '/p/:slug'], async (req: Request, res: Response, next) => {
+      try {
+        const rawHtml = fs.readFileSync(devIndexHtmlPath, 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const finalHtml = await renderProductSeoHtml(transformed, req.params.slug || '', req);
+        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(finalHtml);
+      } catch (err) {
+        next(err);
+      }
+    });
+
+    app.get('/', async (req: Request, res: Response, next) => {
+      const qSlug = String(req.query.product || req.query.p || '').trim();
+      if (!qSlug) return next();
+      try {
+        const rawHtml = fs.readFileSync(devIndexHtmlPath, 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const finalHtml = await renderProductSeoHtml(transformed, qSlug, req);
+        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(finalHtml);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     // Production Mode: Serve compiled static files
     const distPath = path.resolve(process.cwd(), 'dist');
+    const prodIndexHtmlPath = path.resolve(distPath, 'index.html');
+    const cachedProdHtml = fs.existsSync(prodIndexHtmlPath)
+      ? fs.readFileSync(prodIndexHtmlPath, 'utf8')
+      : '';
+
     app.use(express.static(distPath));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.resolve(distPath, 'index.html'));
+
+    app.get(['/product/:slug', '/p/:slug'], async (req: Request, res: Response) => {
+      const baseHtml = cachedProdHtml || fs.readFileSync(prodIndexHtmlPath, 'utf8');
+      const finalHtml = await renderProductSeoHtml(baseHtml, req.params.slug || '', req);
+      res
+        .status(200)
+        .setHeader('Content-Type', 'text/html; charset=utf-8')
+        .setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600')
+        .send(finalHtml);
+    });
+
+    app.get('*', async (req: Request, res: Response) => {
+      const qSlug = String(req.query.product || req.query.p || '').trim();
+      if (qSlug) {
+        const baseHtml = cachedProdHtml || fs.readFileSync(prodIndexHtmlPath, 'utf8');
+        const finalHtml = await renderProductSeoHtml(baseHtml, qSlug, req);
+        return res
+          .status(200)
+          .setHeader('Content-Type', 'text/html; charset=utf-8')
+          .send(finalHtml);
+      }
+      res.sendFile(prodIndexHtmlPath);
     });
   }
 

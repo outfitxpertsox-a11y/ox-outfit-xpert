@@ -1,6 +1,18 @@
 {
   "rewrites": [
     {
+      "source": "/api/product-image/:id",
+      "destination": "/api/product-image?id=:id"
+    },
+    {
+      "source": "/product/:slug",
+      "destination": "/api/product-page?slug=:slug"
+    },
+    {
+      "source": "/p/:slug",
+      "destination": "/api/product-page?slug=:slug"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
