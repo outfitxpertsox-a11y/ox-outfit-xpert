@@ -59,8 +59,10 @@ import {
   Eye,
   EyeOff,
   Type,
+  Printer,
 } from 'lucide-react';
 import { StoreSettingsManager } from './StoreSettingsManager';
+import { OnlineOrderReceiptModal } from './OnlineOrderReceiptModal';
 import { auth } from '../lib/firebase';
 import {
   signOut,
@@ -260,6 +262,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore, c
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [customerSortBy, setCustomerSortBy] = useState<'recent' | 'spent-desc' | 'orders-desc' | 'name-asc'>('recent');
   const [selectedCustomerForModal, setSelectedCustomerForModal] = useState<CustomerProfile | null>(null);
+  const [printableOnlineOrder, setPrintableOnlineOrder] = useState<OrderDetails | null>(null);
 
   // Firestore Data State
   const [products, setProducts] = useState<Product[]>([]);
@@ -2600,6 +2603,17 @@ Thank you for choosing *OX - Outfit Xpert*!`;
 
                           {/* ACTION BUTTONS BASED ON 5 OPTIONS */}
                           <div className="flex flex-wrap items-center gap-2.5">
+                            {/* Print Online Order Bill (Same format as Store Billing Customer Bill) */}
+                            <button
+                              type="button"
+                              onClick={() => setPrintableOnlineOrder(ord)}
+                              className="px-3.5 py-2.5 bg-white hover:bg-neutral-200 text-black font-mono font-bold text-xs uppercase tracking-wider rounded-xl transition-all shadow-sm flex items-center space-x-1.5 cursor-pointer"
+                              title="Preview, print, or WhatsApp customer bill for this online order"
+                            >
+                              <Printer className="w-4 h-4" />
+                              <span>PRINT BILL</span>
+                            </button>
+
                             {/* 1. In ORDER RECEIVED stage: Button to Confirm or Cancel */}
                             {effectiveStage === 'RECEIVED' && (
                               <>
@@ -7567,6 +7581,16 @@ Thank you for choosing *OX - Outfit Xpert*!`;
             </form>
           </div>
         </div>
+      )}
+
+      {/* ONLINE ORDER PRINTABLE CUSTOMER BILL MODAL */}
+      {printableOnlineOrder && (
+        <OnlineOrderReceiptModal
+          order={printableOnlineOrder}
+          products={products}
+          currencyRate={currency.rate}
+          onClose={() => setPrintableOnlineOrder(null)}
+        />
       )}
     </div>
   );

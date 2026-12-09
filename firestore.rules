@@ -423,8 +423,11 @@ service cloud.firestore {
           'status', 'amountDifferenceINR', 'timestamp'
         ]) &&
         data.keys().hasOnly([
-          'id', 'originalTransactionId', 'originalBillNumber', 'originalLineItemId',
-          'productId', 'productName', 'sku', 'originalSize', 'newSize', 'quantity',
+          'id', 'exchangeType', 'originalTransactionId', 'originalBillNumber', 'originalLineItemId',
+          'productId', 'productName', 'sku', 'originalSize', 'newSize',
+          'replacementProductId', 'replacementProductName', 'replacementSku',
+          'originalUnitPriceINR', 'replacementUnitPriceINR', 'previousBillTotalINR',
+          'updatedBillTotalINR', 'differencePaymentMethod', 'quantity',
           'cashierUid', 'cashierName', 'customerName', 'customerPhone',
           'timestamp', 'reason', 'notes', 'status', 'amountDifferenceINR'
         ]) &&
@@ -436,8 +439,16 @@ service cloud.firestore {
         data.originalSize is string && data.originalSize.size() >= 1 && data.originalSize.size() <= 32 &&
         data.newSize is string && data.newSize.size() >= 1 && data.newSize.size() <= 32 &&
         data.quantity is number && data.quantity > 0 && data.quantity <= 1000 &&
-        data.amountDifferenceINR == 0 &&
-        data.status == 'COMPLETED';
+        data.status == 'COMPLETED' &&
+        (
+          ((!('exchangeType' in data) || data.exchangeType == 'SIZE') && data.amountDifferenceINR == 0) ||
+          (data.exchangeType == 'PRODUCT' &&
+            data.amountDifferenceINR is number &&
+            data.amountDifferenceINR >= -10000000 &&
+            data.amountDifferenceINR <= 10000000 &&
+            data.replacementProductId is string && data.replacementProductId.size() >= 1 && data.replacementProductId.size() <= 128 &&
+            data.replacementProductName is string && data.replacementProductName.size() >= 1 && data.replacementProductName.size() <= 200)
+        );
     }
 
     function isValidExchangeLedger(data) {
@@ -636,9 +647,22 @@ service cloud.firestore {
       allow get: if isStaff() && isValidId(id);
       allow list: if isStaff();
       allow create: if isStaff() && isValidId(id) && isValidPOSTransaction(incoming()) && incoming().id == id && incoming().items.size() <= 10;
-      allow update: if isSuperAdmin() && isValidId(id) && isValidPOSTransaction(incoming()) &&
+      allow update: if isValidId(id) && isValidPOSTransaction(incoming()) &&
         incoming().id == existing().id &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes']);
+        incoming().billNumber == existing().billNumber && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes'])) ||
+          (isStaff() &&
+            existing().status != 'VOIDED' &&
+            incoming().status == 'EXCHANGED' &&
+            incoming().items.size() <= 20 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'items', 'itemCount', 'subtotalINR', 'discountINR', 'taxINR',
+              'totalINR', 'totalCostINR', 'status', 'notes',
+              'customerName', 'customerPhone', 'paymentMethod',
+              'amountTenderedINR', 'changeReturnedINR'
+            ])
+          )
+        );
       allow delete: if isSuperAdmin() && isValidId(id);
     }
 

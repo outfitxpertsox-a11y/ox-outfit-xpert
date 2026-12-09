@@ -582,7 +582,7 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
             }`}
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Size Exchange</span>
+            <span>Exchange</span>
           </button>
 
           {(cashierRole === 'SUPER_ADMIN' || cashierRole === 'STORE_MANAGER' || cashierRole === 'MANAGER') && (
@@ -1263,59 +1263,75 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
 
             {/* Send Bill Image Feedback */}
             {sendBillFeedback && (
-              <div className="px-3 py-2 bg-emerald-50 border border-emerald-200 rounded text-[11px] text-emerald-800 font-medium text-center">
+              <div className="px-3 py-2 bg-emerald-50 border border-emerald-200 rounded text-[11px] text-emerald-800 font-medium text-center print:hidden">
                 {sendBillFeedback}
               </div>
             )}
 
             {/* Receipt Action Buttons */}
-            <div className="grid grid-cols-3 gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="py-2.5 px-2 bg-white border border-neutral-300 hover:bg-neutral-50 rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Print Bill</span>
-              </button>
-              <button
-                type="button"
-                disabled={isSendingBillImage}
-                onClick={async () => {
-                  if (!completedTransaction || isSendingBillImage) return;
-                  setIsSendingBillImage(true);
-                  setSendBillFeedback(null);
-                  try {
-                    const result = await shareReceiptImageToWhatsApp(
-                      completedTransaction,
-                      storeProfile
-                    );
-                    if (result.message) {
-                      setSendBillFeedback(result.message);
+            <div className="space-y-2 pt-2 print:hidden">
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="py-2.5 px-2 bg-white border border-neutral-300 hover:bg-neutral-50 rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print Bill</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSendingBillImage}
+                  onClick={async () => {
+                    if (!completedTransaction || isSendingBillImage) return;
+                    setIsSendingBillImage(true);
+                    setSendBillFeedback(null);
+                    try {
+                      const result = await shareReceiptImageToWhatsApp(
+                        completedTransaction,
+                        storeProfile
+                      );
+                      if (result.message) {
+                        setSendBillFeedback(result.message);
+                      }
+                    } catch (err: any) {
+                      setSendBillFeedback(
+                        err?.message || 'Could not generate bill image. Please try again.'
+                      );
+                    } finally {
+                      setIsSendingBillImage(false);
                     }
-                  } catch (err: any) {
-                    setSendBillFeedback(
-                      err?.message || 'Could not generate bill image. Please try again.'
-                    );
-                  } finally {
-                    setIsSendingBillImage(false);
-                  }
-                }}
-                className="py-2.5 px-2 bg-[#25D366] border border-[#1fb857] hover:bg-[#1fb857] disabled:opacity-60 text-white rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer transition-colors"
-                title="Generate bill image and open WhatsApp"
-              >
-                <MessageCircle className="w-3.5 h-3.5" />
-                <span>{isSendingBillImage ? 'Sending...' : 'Send Bill'}</span>
-              </button>
+                  }}
+                  className="py-2.5 px-2 bg-[#25D366] border border-[#1fb857] hover:bg-[#1fb857] disabled:opacity-60 text-white rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer transition-colors"
+                  title="Generate bill image and open WhatsApp"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>{isSendingBillImage ? 'Sending...' : 'Send Bill'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSendBillFeedback(null);
+                    setCompletedTransaction(null);
+                  }}
+                  className="py-2.5 px-2 bg-black hover:bg-neutral-800 text-white rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer"
+                >
+                  <span>New Sale</span>
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => {
+                  const billNum = completedTransaction.billNumber;
                   setSendBillFeedback(null);
                   setCompletedTransaction(null);
+                  setTargetExchangeBillNumber(billNum);
+                  setActiveView('size_exchange');
                 }}
-                className="py-2.5 px-2 bg-black hover:bg-neutral-800 text-white rounded text-xs font-bold uppercase tracking-wider flex items-center justify-center space-x-1 cursor-pointer"
+                className="w-full py-2 px-3 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 rounded text-[11px] font-mono font-bold uppercase tracking-wider flex items-center justify-center space-x-1.5 cursor-pointer transition-colors"
               >
-                <span>New Sale</span>
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Product / Size Exchange on This Bill</span>
               </button>
             </div>
           </div>

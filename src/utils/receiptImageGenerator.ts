@@ -5,11 +5,14 @@ export interface ReceiptImagePayload {
   totalINR: number;
   subtotalINR: number;
   discountINR: number;
+  shippingINR?: number;
   items: POSCartItem[];
   paymentMethod: string;
   changeDueINR?: number;
   customerName?: string;
   customerPhone?: string;
+  customerAddress?: string;
+  receiptHeaderOverride?: string;
   timestamp: string;
 }
 
@@ -120,7 +123,11 @@ export async function generateReceiptImageBlob(
   if (storeProfile.phone?.trim()) telParts.push(`Tel: ${storeProfile.phone.trim()}`);
   if (storeProfile.gstin?.trim()) telParts.push(`GSTIN: ${storeProfile.gstin.trim()}`);
   const telGstinLine = telParts.join(' • ');
-  const receiptHeader = (storeProfile.receiptHeader || 'IN-STORE RETAIL RECEIPT').trim().toUpperCase();
+  const receiptHeader = (
+    receipt.receiptHeaderOverride ||
+    storeProfile.receiptHeader ||
+    'IN-STORE RETAIL RECEIPT'
+  ).trim().toUpperCase();
   const receiptFooter = (storeProfile.receiptFooter || '').trim();
   const exchangePolicy = storeProfile.returnExchangePolicy?.trim()
     ? `Policy: ${storeProfile.returnExchangePolicy.trim()}`
@@ -131,6 +138,13 @@ export async function generateReceiptImageBlob(
 
   mCtx.font = `400 10px ${FONT_FAMILY}`;
   const telLines = telGstinLine ? wrapTextLines(mCtx, telGstinLine, contentWidth) : [];
+  const customerInfoParts: string[] = [];
+  if (receipt.customerName?.trim()) customerInfoParts.push(receipt.customerName.trim());
+  if (receipt.customerPhone?.trim()) customerInfoParts.push(receipt.customerPhone.trim());
+  const customerLine = customerInfoParts.join(' • ');
+  const customerAddressLines = receipt.customerAddress?.trim()
+    ? wrapTextLines(mCtx, receipt.customerAddress.trim(), contentWidth - 16)
+    : [];
 
   // Measure line items (allow multi-line product names without truncation)
   mCtx.font = `400 12px ${FONT_FAMILY}`;
@@ -163,6 +177,8 @@ export async function generateReceiptImageBlob(
   totalHeight += 10 + 18; // Receipt header
   totalHeight += 19; // Bill number
   totalHeight += 17; // Timestamp
+  if (customerLine) totalHeight += 16;
+  if (customerAddressLines.length > 0) totalHeight += customerAddressLines.length * 14 + 2;
   totalHeight += 16; // Space before solid divider
 
   // Items section
@@ -175,6 +191,7 @@ export async function generateReceiptImageBlob(
   // Summary box
   let summaryRows = 2; // TOTAL PAID + Payment Mode
   if (receipt.discountINR > 0) summaryRows += 1;
+  if (receipt.shippingINR !== undefined) summaryRows += 1;
   if (receipt.changeDueINR !== undefined) summaryRows += 1;
   const summaryBoxHeight = 24 + 22 + (summaryRows - 1) * 19;
   totalHeight += summaryBoxHeight;
@@ -281,7 +298,27 @@ export async function generateReceiptImageBlob(
   ctx.font = `400 10px ${FONT_FAMILY}`;
   ctx.textAlign = 'center';
   ctx.fillText(receipt.timestamp, centerX, y);
-  y += 17 + 16;
+  y += 17;
+
+  // Optional Customer Name / Phone / Delivery Address
+  if (customerLine) {
+    ctx.fillStyle = '#404040';
+    ctx.font = `600 10.5px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.fillText(customerLine, centerX, y);
+    y += 16;
+  }
+  if (customerAddressLines.length > 0) {
+    ctx.fillStyle = '#737373';
+    ctx.font = `400 9.5px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    for (const line of customerAddressLines) {
+      ctx.fillText(line, centerX, y);
+      y += 14;
+    }
+    y += 2;
+  }
+  y += 16;
 
   // Solid Divider
   ctx.strokeStyle = '#e5e5e5';
@@ -359,6 +396,21 @@ export async function generateReceiptImageBlob(
     ctx.fillText('Discount Applied', boxLeft, boxY);
     ctx.textAlign = 'right';
     ctx.fillText(`-₹${receipt.discountINR.toLocaleString('en-IN')}`, boxRight, boxY);
+    boxY += 19;
+  }
+
+  // Shipping / Delivery (for online orders)
+  if (receipt.shippingINR !== undefined) {
+    ctx.fillStyle = '#737373';
+    ctx.font = `400 11px ${FONT_FAMILY}`;
+    ctx.textAlign = 'left';
+    ctx.fillText('Delivery', boxLeft, boxY);
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      receipt.shippingINR > 0 ? `₹${receipt.shippingINR.toLocaleString('en-IN')}` : 'FREE',
+      boxRight,
+      boxY
+    );
     boxY += 19;
   }
 

@@ -251,6 +251,8 @@ export type StockMovementType =
   | 'EXCHANGE'
   | 'SIZE_EXCHANGE_IN'
   | 'SIZE_EXCHANGE_OUT'
+  | 'PRODUCT_EXCHANGE_IN'
+  | 'PRODUCT_EXCHANGE_OUT'
   | 'RESTOCK'
   | 'PURCHASE_RECEIVED'
   | 'DAMAGE_ADJUSTMENT'
@@ -365,7 +367,8 @@ export interface POSTransaction {
 // ==========================================
 
 export interface SizeExchangeRecord {
-  id: string; // e.g. 'OX-EX-20261006-0001'
+  id: string; // e.g. 'OX-EX-20261006-0001' or 'OX-PEX-20261006-0001'
+  exchangeType?: 'SIZE' | 'PRODUCT';
   originalTransactionId: string; // Document ID of the original pos_transactions doc
   originalBillNumber: string; // Human-readable bill ID e.g. 'OX-POS-20261005-0012'
   originalLineItemId: string; // Line item ID from original bill
@@ -374,16 +377,24 @@ export interface SizeExchangeRecord {
   sku?: string;
   originalSize: string; // Original garment size sold (e.g. 'M')
   newSize: string; // Replacement garment size requested (e.g. 'L')
+  replacementProductId?: string; // Populated for product-to-product exchanges
+  replacementProductName?: string;
+  replacementSku?: string;
+  originalUnitPriceINR?: number;
+  replacementUnitPriceINR?: number;
+  previousBillTotalINR?: number;
+  updatedBillTotalINR?: number;
+  differencePaymentMethod?: POSPaymentMethod;
   quantity: number; // Units exchanged (e.g. 1)
   cashierUid: string;
   cashierName: string;
   customerName?: string;
   customerPhone?: string;
   timestamp: string; // ISO 8601 string
-  reason?: string; // Reason e.g. 'Size fit adjustment'
+  reason?: string; // Reason e.g. 'Size fit adjustment' or 'Product exchange'
   notes?: string;
   status: 'COMPLETED';
-  amountDifferenceINR: 0; // Strictly 0 — no refund / no money movement
+  amountDifferenceINR: number; // 0 for size exchange; signed difference (replacement - original) for product exchange
 }
 
 export interface LineItemExchangeLedger {

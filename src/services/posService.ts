@@ -1131,6 +1131,494 @@ export async function executeSizeExchangeTransaction(params: SizeExchangeParams)
   };
 }
 
+export interface ProductExchangeParams {
+  originalTransactionId: string;
+  originalBillNumber: string;
+  originalLineItemId: string;
+  originalProductId: string;
+  originalSize: string;
+  replacementProductId: string;
+  replacementSize: string;
+  quantity: number;
+  cashierUid: string;
+  cashierName: string;
+  customerName?: string;
+  customerPhone?: string;
+  differencePaymentMethod?: POSTransaction['paymentMethod'];
+  reason?: string;
+  notes?: string;
+}
+
+export interface ProductExchangeResult {
+  success: boolean;
+  exchangeId: string;
+  originalBillNumber: string;
+  originalProductName: string;
+  replacementProductName: string;
+  originalSize: string;
+  newSize: string;
+  quantity: number;
+  previousBillTotalINR: number;
+  updatedBillTotalINR: number;
+  amountDifferenceINR: number;
+  updatedTransaction: POSTransaction;
+}
+
+/**
+ * Executes an atomic Product-to-Product Exchange inside a single Firestore transaction:
+ * - Restores returned product/size stock (+qty) and deducts replacement product/size stock (-qty)
+ * - Updates the completed POS bill with the replacement product name(s), optional updated bill/customer name,
+ *   recalculated bill value (subtotal, GST, total, COGS), status 'EXCHANGED', and structured audit log
+ * - Writes an immutable exchange record to size_exchanges (exchangeType: 'PRODUCT')
+ * - Commits dual stock movement audit entries (PRODUCT_EXCHANGE_IN & PRODUCT_EXCHANGE_OUT)
+ */
+export async function executeProductExchangeTransaction(
+  params: ProductExchangeParams
+): Promise<ProductExchangeResult> {
+  const {
+    originalTransactionId,
+    originalBillNumber,
+    originalLineItemId,
+    originalProductId,
+    originalSize,
+    replacementProductId,
+    replacementSize,
+    quantity,
+    cashierUid,
+    cashierName,
+    customerName,
+    customerPhone,
+    differencePaymentMethod,
+    reason,
+    notes,
+  } = params;
+
+  if (!replacementProductId) {
+    throw new Error('Please select a replacement product.');
+  }
+  if (!replacementSize) {
+    throw new Error('Please select a size for the replacement product.');
+  }
+  if (originalProductId === replacementProductId && originalSize === replacementSize) {
+    throw new Error('Replacement product or size must be different from the original item.');
+  }
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    throw new Error('Exchange quantity must be a whole number greater than zero.');
+  }
+
+  const deterministicLedgerId = `${originalTransactionId}_${originalLineItemId}`;
+  const exchangeDocId = `OX-PEX-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  let exchangeMovements: StockMovement[] = [];
+  let resultPayload: ProductExchangeResult | null = null;
+
+  await runWithAdminAuthRetry(() => runTransaction(db, async (txn) => {
+    const isSameProduct = originalProductId === replacementProductId;
+
+    // 1. Read Product Docs (all reads before writes)
+    const origProdRef = doc(db, PRODUCTS_COLLECTION, originalProductId);
+    const origProdDoc = await txn.get(origProdRef);
+    if (!origProdDoc.exists()) {
+      throw new Error(`Original product not found: ${originalProductId}`);
+    }
+    const origProdData = origProdDoc.data() as Product;
+
+    const replProdRef = isSameProduct ? origProdRef : doc(db, PRODUCTS_COLLECTION, replacementProductId);
+    let replProdData: Product;
+    if (isSameProduct) {
+      replProdData = origProdData;
+    } else {
+      const replProdDoc = await txn.get(replProdRef);
+      if (!replProdDoc.exists()) {
+        throw new Error(`Replacement product not found: ${replacementProductId}`);
+      }
+      replProdData = replProdDoc.data() as Product;
+    }
+
+    // 2. Read Original Bill
+    const billRef = doc(db, POS_TRANSACTIONS_COLLECTION, originalTransactionId);
+    const billDoc = await txn.get(billRef);
+    if (!billDoc.exists()) {
+      throw new Error(`Original bill not found: ${originalBillNumber}`);
+    }
+    const billData = { id: billDoc.id, ...(billDoc.data() as Omit<POSTransaction, 'id'>) };
+    if (billData.status === 'VOIDED') {
+      throw new Error('Cannot exchange items from a voided bill.');
+    }
+
+    // 3. Find target line item in original bill
+    let foundItem: POSCartItem | undefined;
+    let foundItemIndex = -1;
+    billData.items.forEach((item, idx) => {
+      const lineId = getLineItemId(item, idx);
+      if (lineId === originalLineItemId) {
+        foundItem = item;
+        foundItemIndex = idx;
+      }
+    });
+
+    if (!foundItem || foundItemIndex === -1) {
+      throw new Error(`Line item "${originalLineItemId}" not found in original bill.`);
+    }
+
+    if (foundItem.selectedSize !== originalSize) {
+      throw new Error(
+        `Original size mismatch. Line item was sold as Size "${foundItem.selectedSize}", not "${originalSize}".`
+      );
+    }
+
+    // 4. Read Deterministic Exchange Ledger
+    const ledgerRef = doc(db, LINE_ITEM_EXCHANGE_LEDGERS_COLLECTION, deterministicLedgerId);
+    const ledgerDoc = await txn.get(ledgerRef);
+    const alreadyExchanged = ledgerDoc.exists()
+      ? Number(ledgerDoc.data().totalExchangedQuantity) || 0
+      : 0;
+    const remainingEligible = foundItem.quantity - alreadyExchanged;
+    if (quantity > remainingEligible) {
+      throw new Error(
+        `Eligible remaining quantity is ${remainingEligible}, but requested ${quantity}.`
+      );
+    }
+
+    // 5. Verify Replacement Stock & Compute Inventory Mutations
+    const nowIso = new Date().toISOString();
+    let origPrevStock = 0;
+    let origNewStock = 0;
+    let replPrevStock = 0;
+    let replNewStock = 0;
+
+    if (isSameProduct) {
+      const sizeStock = { ...(origProdData.sizeStock || {}) };
+      replPrevStock = sizeStock[replacementSize] !== undefined ? Number(sizeStock[replacementSize]) : 0;
+      if (replPrevStock < quantity) {
+        throw new Error(
+          `Insufficient stock for "${replProdData.name}" Size "${replacementSize}". Available: ${replPrevStock}, Requested: ${quantity}.`
+        );
+      }
+      origPrevStock = sizeStock[originalSize] !== undefined ? Number(sizeStock[originalSize]) : 0;
+      origNewStock = origPrevStock + quantity;
+      replNewStock = replPrevStock - quantity;
+      sizeStock[originalSize] = origNewStock;
+      sizeStock[replacementSize] = replNewStock;
+
+      const allSizes = Array.from(new Set([...(origProdData.sizes || []), ...Object.keys(sizeStock)]));
+      const totalStock = allSizes.reduce((sum, s) => sum + (Number(sizeStock[s]) || 0), 0);
+      txn.update(origProdRef, {
+        sizeStock,
+        stockCount: Math.max(0, totalStock),
+        updatedAt: nowIso,
+      });
+    } else {
+      const origSizeStock = { ...(origProdData.sizeStock || {}) };
+      origPrevStock = origSizeStock[originalSize] !== undefined ? Number(origSizeStock[originalSize]) : 0;
+      origNewStock = origPrevStock + quantity;
+      origSizeStock[originalSize] = origNewStock;
+      const origAllSizes = Array.from(new Set([...(origProdData.sizes || []), ...Object.keys(origSizeStock)]));
+      const origTotalStock = origAllSizes.reduce((sum, s) => sum + (Number(origSizeStock[s]) || 0), 0);
+
+      const replSizeStock = { ...(replProdData.sizeStock || {}) };
+      const hasReplSizeMap = replProdData.sizeStock && Object.keys(replProdData.sizeStock).length > 0;
+      replPrevStock = hasReplSizeMap
+        ? (replSizeStock[replacementSize] !== undefined ? Number(replSizeStock[replacementSize]) : 0)
+        : (Number(replProdData.stockCount) || 0);
+
+      if (replPrevStock < quantity) {
+        throw new Error(
+          `Insufficient stock for "${replProdData.name}" Size "${replacementSize}". Available: ${replPrevStock}, Requested: ${quantity}.`
+        );
+      }
+      replNewStock = replPrevStock - quantity;
+
+      let replTotalStock = replNewStock;
+      if (hasReplSizeMap) {
+        replSizeStock[replacementSize] = replNewStock;
+        const replAllSizes = Array.from(new Set([...(replProdData.sizes || []), ...Object.keys(replSizeStock)]));
+        replTotalStock = replAllSizes.reduce((sum, s) => sum + (Number(replSizeStock[s]) || 0), 0);
+      }
+
+      txn.update(origProdRef, {
+        sizeStock: origSizeStock,
+        stockCount: Math.max(0, origTotalStock),
+        updatedAt: nowIso,
+      });
+      txn.update(replProdRef, {
+        ...(hasReplSizeMap ? { sizeStock: replSizeStock } : {}),
+        stockCount: Math.max(0, replTotalStock),
+        updatedAt: nowIso,
+      });
+    }
+
+    // 6. Build Sanitized Replacement Line Item & Updated Bill Items
+    const replUnitPriceINR = Math.max(
+      0,
+      Math.round(Number(replProdData.retailPriceINR ?? replProdData.priceUSD ?? 0) || 0)
+    );
+    const replUnitCostINR = Math.max(0, Number(replProdData.costPriceINR) || 0);
+    const rawReplImages = Array.isArray(replProdData.images) ? replProdData.images : [];
+    const safeReplImages = rawReplImages
+      .filter((img) => typeof img === 'string' && (!img.startsWith('data:image') || img.length <= 2048))
+      .slice(0, 1);
+
+    const replacementLineItem: POSCartItem = removeUndefinedFields({
+      lineItemId: `li_ex_${replacementProductId}_${replacementSize}_${Date.now()}`,
+      product: {
+        id: replacementProductId,
+        name: (replProdData.name || 'OX Garment').slice(0, 200),
+        subtitle: replProdData.subtitle || '',
+        priceUSD: Number(replProdData.priceUSD ?? replUnitPriceINR) || 0,
+        category: replProdData.category || 'TOPS',
+        retailPriceINR: replUnitPriceINR,
+        costPriceINR: replUnitCostINR,
+        images: safeReplImages,
+        description: '',
+        details: [],
+        sizes: replProdData.sizes || [replacementSize],
+        colors: [],
+      },
+      selectedSize: replacementSize,
+      selectedColor: replProdData.colors?.[0]?.name,
+      sku: replProdData.sku,
+      barcode: replProdData.barcode,
+      quantity,
+      unitPriceINR: replUnitPriceINR,
+      unitCostPriceINR: replUnitCostINR,
+      totalINR: replUnitPriceINR * quantity,
+      totalCostINR: replUnitCostINR * quantity,
+      availableStock: replNewStock,
+    }) as POSCartItem;
+
+    const updatedItems: POSCartItem[] = [...billData.items];
+    if (quantity === foundItem.quantity) {
+      // Full line item replaced in-place
+      updatedItems[foundItemIndex] = replacementLineItem;
+    } else {
+      // Partial exchange: decrement remaining qty on original line + append replacement line
+      const remainingQty = foundItem.quantity - quantity;
+      const origUnitPrice = Number(foundItem.unitPriceINR) || 0;
+      const origUnitCost = Number(foundItem.unitCostPriceINR ?? foundItem.product?.costPriceINR ?? 0) || 0;
+      updatedItems[foundItemIndex] = removeUndefinedFields({
+        ...foundItem,
+        lineItemId:
+          alreadyExchanged === 0
+            ? `li_rem_${originalProductId}_${originalSize}_${Date.now()}`
+            : foundItem.lineItemId,
+        quantity: remainingQty,
+        totalINR: origUnitPrice * remainingQty,
+        totalCostINR: origUnitCost * remainingQty,
+      }) as POSCartItem;
+      updatedItems.splice(foundItemIndex + 1, 0, replacementLineItem);
+    }
+
+    if (updatedItems.length > 20) {
+      throw new Error('Bill item limit reached after exchange.');
+    }
+
+    // 7. Recalculate Bill Value (Subtotal, Discount, Inclusive 5% GST, Total, COGS)
+    const clampMoney = (val: unknown, max: number = 10000000): number => {
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.min(max, Math.max(0, Math.round(n))) : 0;
+    };
+
+    const previousBillTotalINR = clampMoney(billData.totalINR);
+    const newItemCount = updatedItems.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0);
+    const newSubtotalINR = clampMoney(
+      updatedItems.reduce((sum, it) => sum + (Number(it.totalINR) || 0), 0)
+    );
+    const existingDiscountINR = clampMoney(billData.discountINR);
+    const effectiveDiscountINR = Math.min(existingDiscountINR, newSubtotalINR);
+    const newTotalINR = clampMoney(newSubtotalINR - effectiveDiscountINR);
+    const newTaxINR = clampMoney((newTotalINR * 5) / 105);
+    const newTotalCostINR = clampMoney(
+      updatedItems.reduce(
+        (sum, it) => sum + ((Number(it.unitCostPriceINR) || 0) * (Number(it.quantity) || 0)),
+        0
+      )
+    );
+    const amountDifferenceINR = newTotalINR - previousBillTotalINR;
+
+    // 8. Resolve Updated Bill Customer Name & Notes Audit Trail
+    const prevResolvedCustomer = resolveBillCustomer(billData);
+    const cleanCustomerName =
+      customerName !== undefined
+        ? customerName.trim().slice(0, 100)
+        : prevResolvedCustomer.customerName;
+    const cleanCustomerPhone =
+      customerPhone !== undefined
+        ? customerPhone.trim().slice(0, 30)
+        : prevResolvedCustomer.customerPhone;
+
+    const { plainNotes, meta } = parseBillMetaAndNotes(billData);
+    const prevAudit = Array.isArray(meta.audit) ? meta.audit : [];
+    const diffLabel =
+      amountDifferenceINR > 0
+        ? `+₹${amountDifferenceINR.toLocaleString('en-IN')} (${differencePaymentMethod || billData.paymentMethod})`
+        : amountDifferenceINR < 0
+        ? `-₹${Math.abs(amountDifferenceINR).toLocaleString('en-IN')} credit/refund`
+        : '₹0 even exchange';
+
+    const nextMeta: POSBillMeta = {
+      ...meta,
+      ...(cleanCustomerName !== prevResolvedCustomer.customerName || meta.customerName !== undefined
+        ? { customerName: cleanCustomerName }
+        : {}),
+      ...(cleanCustomerPhone !== prevResolvedCustomer.customerPhone || meta.customerPhone !== undefined
+        ? { customerPhone: cleanCustomerPhone }
+        : {}),
+      audit: [
+        ...prevAudit,
+        {
+          action: 'PRODUCT_EXCHANGE',
+          at: nowIso,
+          by: cashierName || 'Cashier',
+          details: `Exchanged ${quantity}× ${origProdData.name} (${originalSize}) → ${replProdData.name} (${replacementSize}) | Bill ₹${previousBillTotalINR.toLocaleString('en-IN')} → ₹${newTotalINR.toLocaleString('en-IN')} (${diffLabel}) [${exchangeDocId}]`,
+        },
+      ],
+    };
+    const updatedNotes = serializeBillNotes(plainNotes, nextMeta);
+
+    // 9. Update Completed Bill Atomically
+    const billUpdatePayload: Record<string, any> = {
+      items: updatedItems,
+      itemCount: newItemCount,
+      subtotalINR: newSubtotalINR,
+      discountINR: effectiveDiscountINR,
+      taxINR: newTaxINR,
+      totalINR: newTotalINR,
+      totalCostINR: newTotalCostINR,
+      status: 'EXCHANGED',
+      notes: updatedNotes,
+    };
+    if (cleanCustomerName) {
+      billUpdatePayload.customerName = cleanCustomerName;
+    }
+    if (cleanCustomerPhone) {
+      billUpdatePayload.customerPhone = cleanCustomerPhone;
+    }
+    txn.update(billRef, billUpdatePayload);
+
+    // 10. Update Deterministic Ledger
+    const ledgerUpdate: LineItemExchangeLedger = {
+      id: deterministicLedgerId,
+      originalTransactionId,
+      originalBillNumber,
+      originalLineItemId,
+      productId: originalProductId,
+      originalSize,
+      originalSoldQuantity: foundItem.quantity,
+      totalExchangedQuantity:
+        quantity === foundItem.quantity || alreadyExchanged === 0
+          ? alreadyExchanged + quantity
+          : alreadyExchanged,
+      updatedAt: nowIso,
+    };
+    txn.set(ledgerRef, removeUndefinedFields(ledgerUpdate));
+
+    // 11. Commit Immutable Product Exchange Record in size_exchanges
+    const exchangeRef = doc(db, SIZE_EXCHANGES_COLLECTION, exchangeDocId);
+    const exchangeRecord: SizeExchangeRecord = {
+      id: exchangeDocId,
+      exchangeType: 'PRODUCT',
+      originalTransactionId,
+      originalBillNumber,
+      originalLineItemId,
+      productId: originalProductId,
+      productName: (origProdData.name || 'OX Garment').slice(0, 200),
+      sku: foundItem.sku || origProdData.sku,
+      originalSize,
+      newSize: replacementSize,
+      replacementProductId,
+      replacementProductName: (replProdData.name || 'OX Garment').slice(0, 200),
+      replacementSku: replProdData.sku,
+      originalUnitPriceINR: Number(foundItem.unitPriceINR) || 0,
+      replacementUnitPriceINR: replUnitPriceINR,
+      previousBillTotalINR,
+      updatedBillTotalINR: newTotalINR,
+      differencePaymentMethod: amountDifferenceINR > 0 ? (differencePaymentMethod || billData.paymentMethod) : undefined,
+      quantity,
+      cashierUid,
+      cashierName,
+      customerName: cleanCustomerName || undefined,
+      customerPhone: cleanCustomerPhone || undefined,
+      timestamp: nowIso,
+      reason: reason || 'Product exchange',
+      notes: notes || '',
+      status: 'COMPLETED',
+      amountDifferenceINR,
+    };
+    txn.set(exchangeRef, removeUndefinedFields(exchangeRecord));
+
+    // 12. Prepare Dual Stock Movements (written after commit)
+    exchangeMovements = [
+      {
+        productId: originalProductId,
+        productName: (origProdData.name || 'OX Garment').slice(0, 200),
+        selectedSize: originalSize,
+        sku: foundItem.sku || origProdData.sku,
+        barcode: foundItem.barcode || origProdData.barcode,
+        quantityChange: quantity,
+        previousStock: origPrevStock,
+        newStock: origNewStock,
+        movementType: 'PRODUCT_EXCHANGE_IN',
+        referenceId: exchangeDocId,
+        performedBy: cashierName || 'Cashier',
+        staffId: cashierUid || 'pos-terminal-01',
+        timestamp: nowIso,
+        notes: `Product Exchange Return on Bill ${originalBillNumber} → ${replProdData.name} (${replacementSize}) [${exchangeDocId}]`.slice(0, 500),
+      },
+      {
+        productId: replacementProductId,
+        productName: (replProdData.name || 'OX Garment').slice(0, 200),
+        selectedSize: replacementSize,
+        sku: replProdData.sku,
+        barcode: replProdData.barcode,
+        quantityChange: -quantity,
+        previousStock: replPrevStock,
+        newStock: replNewStock,
+        movementType: 'PRODUCT_EXCHANGE_OUT',
+        referenceId: exchangeDocId,
+        performedBy: cashierName || 'Cashier',
+        staffId: cashierUid || 'pos-terminal-01',
+        timestamp: nowIso,
+        notes: `Product Exchange Issue on Bill ${originalBillNumber} (returned ${origProdData.name} ${originalSize}) [${exchangeDocId}]`.slice(0, 500),
+      },
+    ];
+
+    const updatedTransaction: POSTransaction = {
+      ...billData,
+      ...billUpdatePayload,
+    };
+
+    resultPayload = {
+      success: true,
+      exchangeId: exchangeDocId,
+      originalBillNumber,
+      originalProductName: origProdData.name,
+      replacementProductName: replProdData.name,
+      originalSize,
+      newSize: replacementSize,
+      quantity,
+      previousBillTotalINR,
+      updatedBillTotalINR: newTotalINR,
+      amountDifferenceINR,
+      updatedTransaction,
+    };
+  }));
+
+  if (exchangeMovements.length > 0) {
+    await Promise.allSettled(
+      exchangeMovements.map((m) =>
+        setDoc(doc(collection(db, STOCK_MOVEMENTS_COLLECTION)), removeUndefinedFields(m))
+      )
+    );
+  }
+
+  if (!resultPayload) {
+    throw new Error('Product exchange did not return a result.');
+  }
+
+  return resultPayload;
+}
+
 /**
  * Subscribe to recent size exchange records
  */
@@ -1593,7 +2081,7 @@ export function computeActualProfitMetrics(
 // =========================================================================
 
 export interface POSBillAuditEntry {
-  action: 'EDIT_CUSTOMER' | 'ARCHIVE_BILL';
+  action: 'EDIT_CUSTOMER' | 'ARCHIVE_BILL' | 'PRODUCT_EXCHANGE';
   at: string;
   by: string;
   details: string;

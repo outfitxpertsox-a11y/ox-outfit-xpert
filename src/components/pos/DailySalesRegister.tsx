@@ -918,7 +918,7 @@ export const DailySalesRegister: React.FC<DailySalesRegisterProps> = ({
                     className="px-4 py-2 bg-amber-400 hover:bg-amber-300 text-black rounded-lg font-mono text-xs font-bold transition-all shadow flex items-center space-x-1.5 cursor-pointer uppercase tracking-wider"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Exchange Size</span>
+                    <span>Exchange</span>
                   </button>
                 )}
                 <button
