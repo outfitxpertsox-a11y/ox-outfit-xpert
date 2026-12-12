@@ -32,6 +32,43 @@ export const getProductUrl = (product: Product): string => {
   return `/product/${generateProductSlug(product)}`;
 };
 
+const safeDecodeURIComponent = (value: string): string => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
+/**
+ * Extracts a Firestore product document ID from a composite slug or direct ID.
+ * Examples:
+ * - "beige-linen-shirt--prod-1794911206693" -> "prod-1794911206693"
+ * - "prod-1794911206693" -> "prod-1794911206693"
+ * - "beige-linen-shirt" -> null (name-only slug, resolved from catalog)
+ */
+export const extractProductIdFromSlug = (identifier: string | null | undefined): string | null => {
+  if (!identifier) return null;
+  const clean = identifier.trim();
+  if (!clean) return null;
+
+  const isSafeDocId = (id: string) => /^[a-zA-Z0-9_-]{1,128}$/.test(id);
+
+  if (clean.includes('--')) {
+    const parts = clean.split('--');
+    const candidate = parts[parts.length - 1].trim();
+    if (isSafeDocId(candidate)) {
+      return candidate;
+    }
+  }
+
+  if (/^prod-[a-zA-Z0-9_-]+$/i.test(clean) && isSafeDocId(clean)) {
+    return clean;
+  }
+
+  return null;
+};
+
 /**
  * Parses a product identifier from the current window location (path or query).
  */
@@ -44,21 +81,21 @@ export const extractProductSlugFromUrl = (): string | null => {
   // 1. Check path format: /product/:slug or /p/:slug
   const pathMatch = path.match(/^\/(?:product|p)\/([^/?#]+)/i);
   if (pathMatch && pathMatch[1]) {
-    return decodeURIComponent(pathMatch[1]).trim();
+    return safeDecodeURIComponent(pathMatch[1]).trim();
   }
 
   // 2. Check query param: ?product=... or ?p=...
   const params = new URLSearchParams(search);
   const qProduct = params.get('product') || params.get('p') || params.get('id');
   if (qProduct && qProduct.trim().length > 0) {
-    return decodeURIComponent(qProduct).trim();
+    return safeDecodeURIComponent(qProduct).trim();
   }
 
   // 3. Check hash format: #/product/:slug
   const hash = window.location.hash;
   const hashMatch = hash.match(/^#\/?(?:product|p)\/([^/?#]+)/i);
   if (hashMatch && hashMatch[1]) {
-    return decodeURIComponent(hashMatch[1]).trim();
+    return safeDecodeURIComponent(hashMatch[1]).trim();
   }
 
   return null;

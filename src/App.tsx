@@ -21,7 +21,7 @@ import { Sparkles, SlidersHorizontal, Check, ArrowLeft, Plus, Lock, ArrowUpDown,
 import { initAuth, auth, db, testConnection, getOrCreateGuestUid } from './lib/firebase';
 import { onAuthStateChanged, User, signOut } from 'firebase/auth';
 import { collection, getDocs, getDoc, doc } from 'firebase/firestore';
-import { extractProductSlugFromUrl, findProductByIdentifier, getProductUrl } from './utils/productUrl';
+import { extractProductSlugFromUrl, extractProductIdFromSlug, findProductByIdentifier, getProductUrl } from './utils/productUrl';
 import { extractLookSlugFromUrl, findLookByIdentifier, getLookUrl } from './utils/lookUrl';
 import { ShopTheLookModal } from './components/ShopTheLookModal';
 import { AdminDashboard } from './components/AdminDashboard';
@@ -29,6 +29,7 @@ import { AdminAuthModal } from './components/AdminAuthModal';
 import { POSTerminal } from './components/pos/POSTerminal';
 import {
   subscribeToProducts,
+  fetchProductByIdFromFirestore,
   syncWishlistToFirestore,
   saveOrderToFirestore,
   subscribeToWishlist,
@@ -201,7 +202,18 @@ export default function App() {
     }
     return 'home';
   });
-  const [activeProduct, setActiveProduct] = useState<Product | null>(null);
+  const [hasLiveProductsLoaded, setHasLiveProductsLoaded] = useState<boolean>(false);
+  const [activeProductSlug, setActiveProductSlug] = useState<string | null>(() => extractProductSlugFromUrl());
+  const [activeProduct, setActiveProduct] = useState<Product | null>(() => {
+    const initialSlug = extractProductSlugFromUrl();
+    if (!initialSlug) return null;
+    return findProductByIdentifier(initialSlug, productsList) || null;
+  });
+  const [isProductLoading, setIsProductLoading] = useState<boolean>(() => {
+    const initialSlug = extractProductSlugFromUrl();
+    if (!initialSlug) return false;
+    return !findProductByIdentifier(initialSlug, productsList);
+  });
   const [isProductNotFound, setIsProductNotFound] = useState<boolean>(false);
   const [activeLook, setActiveLook] = useState<ShopTheLookItem | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<Category>(() => {
@@ -361,14 +373,18 @@ export default function App() {
 
     // Real-time live Firestore subscriptions for products, categories, and hero
     const unsubProducts = subscribeToProducts(
-      (prods) => {
+      (prods, meta) => {
         const clean = (prods || []).filter((p) => p && p.id && !isMockOrFallbackProduct(p));
         setProductsList(clean);
         setCatalogError(null);
         setIsProductsLoading(false);
+        if (meta?.isLive) {
+          setHasLiveProductsLoaded(true);
+        }
       },
       (err) => {
         setIsProductsLoading(false);
+        setHasLiveProductsLoaded(true);
         setCatalogError(
           isFirestoreQuotaOrOfflineError(err)
             ? 'Live catalog is temporarily paused due to database capacity limits. Please retry shortly.'
@@ -486,16 +502,22 @@ export default function App() {
       } else {
         const productSlug = extractProductSlugFromUrl();
         if (productSlug) {
+          setActiveProductSlug(productSlug);
           const found = findProductByIdentifier(productSlug, productsList);
           if (found) {
             setActiveProduct(found);
             setIsProductNotFound(false);
+            setIsProductLoading(false);
           } else {
             setActiveProduct(null);
-            setIsProductNotFound(true);
+            setIsProductNotFound(false);
+            setIsProductLoading(true);
           }
           setViewMode('product');
         } else if (viewMode === 'admin' || viewMode === 'billing' || viewMode === 'product') {
+          setActiveProductSlug(null);
+          setIsProductNotFound(false);
+          setIsProductLoading(false);
           const params = new URLSearchParams(window.location.search);
           const cat = params.get('category');
           if (cat) {
@@ -595,21 +617,74 @@ export default function App() {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [viewMode, selectedCategory]);
 
-  // Keep activeProduct updated when productsList updates from remote/cache
+  // Authoritatively resolve shared product links:
+  // 1) Instant match from live/cached catalog if already present
+  // 2) Fast single-document Firestore fetch by extracted ID (loads in ~200ms without waiting for all 43 products)
+  // 3) Only confirm PRODUCT NOT FOUND after both direct lookup and live catalog sync confirm it does not exist
   useEffect(() => {
-    if (viewMode === 'product') {
-      const slug = extractProductSlugFromUrl();
-      if (slug) {
-        const match = findProductByIdentifier(slug, productsList);
-        if (match) {
-          setActiveProduct(match);
-          setIsProductNotFound(false);
-        } else if (!isProductsLoading) {
-          setIsProductNotFound(true);
-        }
-      }
+    if (viewMode !== 'product') return;
+
+    const slug = activeProductSlug || extractProductSlugFromUrl();
+    if (!slug) {
+      setActiveProduct(null);
+      setIsProductLoading(false);
+      setIsProductNotFound(true);
+      return;
     }
-  }, [productsList, isProductsLoading, viewMode]);
+
+    const catalogMatch = findProductByIdentifier(slug, productsList);
+    if (catalogMatch) {
+      setActiveProduct(catalogMatch);
+      setIsProductNotFound(false);
+      setIsProductLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const candidateId = extractProductIdFromSlug(slug);
+
+    // If we already resolved this exact product directly by ID, keep showing it while the full catalog finishes syncing
+    if (activeProduct && candidateId && activeProduct.id.toLowerCase() === candidateId.toLowerCase()) {
+      setIsProductNotFound(false);
+      setIsProductLoading(false);
+      return;
+    }
+
+    setIsProductNotFound(false);
+    setIsProductLoading(true);
+
+    if (candidateId) {
+      if (hasLiveProductsLoaded && !catalogError) {
+        // Authoritative live Firestore catalog already contains all products and did not include this slug/ID
+        setActiveProduct(null);
+        setIsProductNotFound(true);
+        setIsProductLoading(false);
+        return;
+      }
+
+      fetchProductByIdFromFirestore(candidateId).then(({ product }) => {
+        if (cancelled) return;
+        if (product) {
+          setActiveProduct(product);
+          setIsProductNotFound(false);
+          setIsProductLoading(false);
+        } else if (hasLiveProductsLoaded) {
+          setActiveProduct(null);
+          setIsProductNotFound(true);
+          setIsProductLoading(false);
+        }
+      });
+    } else if (hasLiveProductsLoaded) {
+      // Name-only slug: live catalog is fully loaded and no product matched
+      setActiveProduct(null);
+      setIsProductNotFound(true);
+      setIsProductLoading(false);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [productsList, hasLiveProductsLoaded, catalogError, viewMode, activeProductSlug]);
 
   // Keep activeLook synchronized with URL (/look/:slug or ?look=...) on load, refresh, and live Firestore updates
   useEffect(() => {
@@ -672,13 +747,16 @@ export default function App() {
 
       const productSlug = extractProductSlugFromUrl();
       if (productSlug) {
+        setActiveProductSlug(productSlug);
         const found = findProductByIdentifier(productSlug, productsList);
         if (found) {
           setActiveProduct(found);
           setIsProductNotFound(false);
+          setIsProductLoading(false);
         } else {
           setActiveProduct(null);
-          setIsProductNotFound(true);
+          setIsProductNotFound(false);
+          setIsProductLoading(true);
         }
         setViewMode('product');
         return;
@@ -1047,14 +1125,17 @@ export default function App() {
   };
 
   const handleSelectProduct = (product: Product) => {
+    const productUrl = getProductUrl(product);
     setActiveProduct(product);
+    setActiveProductSlug(productUrl.replace(/^\/product\//, ''));
     setIsProductNotFound(false);
+    setIsProductLoading(false);
     setViewMode('product');
     if (typeof window !== 'undefined' && window.history.pushState) {
       window.history.pushState(
         { viewMode: 'product', productId: product.id },
         '',
-        getProductUrl(product)
+        productUrl
       );
     }
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
@@ -1458,6 +1539,7 @@ export default function App() {
           <ProductDetailPage
             product={activeProduct}
             notFound={isProductNotFound}
+            isLoading={isProductLoading || (!activeProduct && !isProductNotFound)}
             currency={currencyConfig}
             isWishlisted={activeProduct ? wishlistItems.some((i) => i.product.id === activeProduct.id) : false}
             onToggleWishlist={handleToggleWishlist}

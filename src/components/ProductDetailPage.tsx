@@ -14,6 +14,7 @@ import {
   Truck,
   RotateCcw,
   Sparkles,
+  Loader2,
 } from 'lucide-react';
 import { Product, CurrencyConfig, CartItem, Category } from '../types';
 import { SizeGuideModal } from './SizeGuideModal';
@@ -38,6 +39,7 @@ interface ProductDetailPageProps {
   onSelectProduct: (product: Product) => void;
   allProducts?: Product[];
   notFound?: boolean;
+  isLoading?: boolean;
 }
 
 export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
@@ -55,6 +57,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   onSelectProduct,
   allProducts = [],
   notFound = false,
+  isLoading = false,
 }) => {
   const [selectedImgIdx, setSelectedImgIdx] = useState(0);
   const [selectedSize, setSelectedSize] = useState<string>('M');
@@ -267,7 +270,70 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     }
   };
 
-  // Not Found State
+  // Loading Skeleton State (shown while fetching product from Firestore or resolving shared link)
+  if (!product && (isLoading || !notFound)) {
+    return (
+      <div className="min-h-screen bg-[#faf8f5] text-neutral-900 flex flex-col font-sans" aria-busy="true" aria-live="polite">
+        <header className="sticky top-0 z-20 bg-[#faf8f5]/90 backdrop-blur-md px-4 sm:px-8 py-3.5 border-b border-neutral-200/60 flex items-center justify-between">
+          <GlobalBackButton onClick={onBack} ariaLabel="Back to catalog" />
+          <button
+            type="button"
+            onClick={onBack}
+            className="text-xl sm:text-2xl font-light tracking-[0.3em] uppercase font-serif text-neutral-900 cursor-pointer"
+          >
+            OX
+          </button>
+          <div className="w-10" />
+        </header>
+
+        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-6 sm:py-10">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+            {/* Image Gallery Skeleton */}
+            <div className="lg:col-span-7 space-y-3">
+              <div className="aspect-[3/4] w-full bg-neutral-200/70 rounded-lg animate-pulse flex flex-col items-center justify-center gap-3">
+                <Loader2 className="w-7 h-7 text-neutral-500 animate-spin" />
+                <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-neutral-500">
+                  Loading Product...
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-2.5">
+                {[0, 1, 2, 3].map((idx) => (
+                  <div key={idx} className="aspect-[3/4] bg-neutral-200/60 rounded animate-pulse" />
+                ))}
+              </div>
+            </div>
+
+            {/* Product Details Skeleton */}
+            <div className="lg:col-span-5 space-y-6 pt-2">
+              <div className="space-y-3">
+                <div className="h-3 w-24 bg-neutral-200/80 rounded animate-pulse" />
+                <div className="h-7 w-4/5 bg-neutral-200/80 rounded animate-pulse" />
+                <div className="h-6 w-28 bg-neutral-200/80 rounded animate-pulse" />
+              </div>
+
+              <div className="space-y-2.5 pt-2 border-t border-neutral-200/70">
+                <div className="h-3 w-20 bg-neutral-200/80 rounded animate-pulse" />
+                <div className="grid grid-cols-4 gap-2">
+                  {[0, 1, 2, 3].map((idx) => (
+                    <div key={idx} className="h-11 bg-neutral-200/70 rounded animate-pulse" />
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-3 pt-2">
+                <div className="h-12 w-full bg-neutral-300/70 rounded-md animate-pulse" />
+                <div className="h-3 w-full bg-neutral-200/70 rounded animate-pulse" />
+                <div className="h-3 w-5/6 bg-neutral-200/70 rounded animate-pulse" />
+                <div className="h-3 w-2/3 bg-neutral-200/70 rounded animate-pulse" />
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // Confirmed Not Found State (only shown after live lookup confirms product does not exist)
   if (notFound || !product) {
     return (
       <div className="min-h-screen bg-[#faf8f5] text-neutral-900 flex flex-col font-sans">

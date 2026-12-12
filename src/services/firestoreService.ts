@@ -336,7 +336,7 @@ const stripUndefinedDeep = <T>(input: T): T => {
 // ==========================================
 // REAL-TIME IN-MEMORY BROADCASTERS & NON-DESTRUCTIVE MERGERS
 // ==========================================
-type ProductsListener = (products: Product[]) => void;
+type ProductsListener = (products: Product[], meta?: { isLive: boolean }) => void;
 type CategoriesListener = (categories: CategoryItem[]) => void;
 type OrdersListener = (orders: OrderDetails[]) => void;
 type LooksListener = (looks: ShopTheLookItem[]) => void;
@@ -346,10 +346,10 @@ const activeCategoriesListeners = new Set<CategoriesListener>();
 const activeOrdersListeners = new Set<OrdersListener>();
 const activeLooksListeners = new Set<LooksListener>();
 
-function notifyProductsListeners(products: Product[]) {
+function notifyProductsListeners(products: Product[], isLive: boolean = true) {
   activeProductsListeners.forEach((fn) => {
     try {
-      fn(products);
+      fn(products, { isLive });
     } catch (_) {}
   });
 }
@@ -486,19 +486,63 @@ export const fetchProductsFromFirestore = async (): Promise<Product[]> => {
 export const getOrSeedProducts = fetchProductsFromFirestore;
 
 /**
+ * Lightweight single-product lookup by document ID for instant shared-link rendering.
+ * Checks live in-memory products first (0 Firestore reads), then fetches the single doc.
+ */
+export const fetchProductByIdFromFirestore = async (
+  productId: string
+): Promise<{ product: Product | null; confirmedMissing: boolean }> => {
+  const cleanId = (productId || '').trim();
+  if (!cleanId || !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) {
+    return { product: null, confirmedMissing: true };
+  }
+
+  const inMemory = liveProductsMemory.find(
+    (p) => p && (p.id === cleanId || p.id.toLowerCase() === cleanId.toLowerCase())
+  );
+  if (inMemory) {
+    return { product: inMemory, confirmedMissing: false };
+  }
+
+  try {
+    const docSnap = await getDoc(doc(db, PRODUCTS_COLLECTION, cleanId));
+    if (!docSnap.exists()) {
+      return { product: null, confirmedMissing: true };
+    }
+    const rawData = docSnap.data() as Product;
+    const resolvedId = rawData?.id || docSnap.id;
+    if (!rawData || !rawData.name || isMockOrFallbackProduct(rawData)) {
+      return { product: null, confirmedMissing: true };
+    }
+    return {
+      product: {
+        ...rawData,
+        id: resolvedId,
+        isLiveInventory: true,
+        dataSource: 'firestore_live' as const,
+      },
+      confirmedMissing: false,
+    };
+  } catch (error) {
+    logFirestoreNotice('fetchProductByIdFromFirestore', error);
+    return { product: null, confirmedMissing: false };
+  }
+};
+
+/**
  * Real-time listener for products with authoritative Firestore synchronization.
  * - Authoritatively streams live products from Cloud Firestore.
  * - Never emits demo data or fallback mock items while syncing with the database.
  */
 export const subscribeToProducts = (
-  onUpdate: (products: Product[]) => void,
+  onUpdate: (products: Product[], meta?: { isLive: boolean }) => void,
   onError?: (err: any) => void
 ): Unsubscribe => {
   activeProductsListeners.add(onUpdate);
 
   // Prefer authoritative in-memory live products (with full images) before falling back to compact localStorage cache
   if (liveProductsMemory.length > 0) {
-    onUpdate([...liveProductsMemory]);
+    onUpdate([...liveProductsMemory], { isLive: true });
   } else {
     const local = safeGetItem(LS_PRODUCTS);
     if (local) {
@@ -512,7 +556,7 @@ export const subscribeToProducts = (
             (p) => Array.isArray(p.images) && p.images.some((img: unknown) => typeof img === 'string' && img.trim().length > 0)
           ).length;
           if (liveOnly.length > 0 && withImagesCount >= Math.max(1, Math.floor(liveOnly.length * 0.8))) {
-            onUpdate(liveOnly);
+            onUpdate(liveOnly, { isLive: false });
           }
         }
       } catch (_) {}
@@ -541,7 +585,7 @@ export const subscribeToProducts = (
       liveProductsMemory = prods;
       cacheProductsSafely(prods);
       notifyProductsListeners(prods);
-      onUpdate(prods);
+      onUpdate(prods, { isLive: true });
     },
     (err) => {
       logFirestoreNotice('subscribeToProducts', err);
