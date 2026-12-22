@@ -783,75 +783,75 @@ export const StoreSettingsManager: React.FC<StoreSettingsManagerProps> = ({
             <div className="bg-white text-neutral-900 p-5 rounded-lg font-mono text-xs shadow-2xl space-y-3 border border-neutral-200">
               {/* Receipt Header */}
               <div className="text-center space-y-1 pb-3 border-b border-dashed border-neutral-400">
-                <h3 className="font-bold text-base tracking-widest uppercase">
+                <h3 className="font-bold text-base tracking-widest uppercase text-black">
                   {profile.storeName || 'OX ATELIER'}
                 </h3>
                 {profile.tagline && (
-                  <p className="text-[10px] text-neutral-600 uppercase tracking-wider">
+                  <p className="text-[11px] font-semibold text-neutral-700 uppercase tracking-wider">
                     {profile.tagline}
                   </p>
                 )}
-                <p className="text-[10px] text-neutral-600 max-w-xs mx-auto leading-tight">
+                <p className="text-[11px] font-semibold text-neutral-700 max-w-xs mx-auto leading-snug">
                   {profile.address}
                 </p>
-                <p className="text-[10px] text-neutral-600">
+                <p className="text-[11px] font-semibold text-neutral-700">
                   Tel: {profile.phone}
                 </p>
-                <p className="text-[10px] text-neutral-800 font-bold">
+                <p className="text-[11px] text-black font-bold">
                   GSTIN: {profile.gstin}
                 </p>
                 <div className="pt-2">
-                  <span className="inline-block border border-neutral-900 px-2 py-0.5 text-[10px] font-bold uppercase">
+                  <span className="inline-block border border-neutral-900 px-2 py-0.5 text-[11px] font-bold text-black uppercase">
                     {profile.receiptHeader || 'TAX INVOICE / CASH MEMO'}
                   </span>
                 </div>
               </div>
 
               {/* Bill Meta */}
-              <div className="text-[10px] space-y-0.5 pb-2 border-b border-dashed border-neutral-300">
-                <div className="flex justify-between">
+              <div className="text-[11px] font-semibold text-neutral-700 space-y-0.5 pb-2 border-b border-dashed border-neutral-300">
+                <div className="flex justify-between gap-2">
                   <span>Bill No: OX-POS-20261007-0042</span>
                   <span>Date: 07-Oct-2026</span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span>Cashier: Store Cashier</span>
                   <span>Time: 04:30 PM</span>
                 </div>
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span>Customer: Rahul Sharma</span>
                   <span>Ph: +91 98765 43210</span>
                 </div>
               </div>
 
               {/* Sample Items Table */}
-              <div className="text-[10px] space-y-1 pb-2 border-b border-dashed border-neutral-300">
-                <div className="flex justify-between font-bold border-b border-neutral-200 pb-1">
+              <div className="text-[11px] font-semibold text-neutral-700 space-y-1 pb-2 border-b border-dashed border-neutral-300">
+                <div className="flex justify-between font-bold text-black border-b border-neutral-200 pb-1">
                   <span>ITEM / SIZE</span>
                   <span>QTY</span>
                   <span>PRICE</span>
                   <span>TOTAL</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="truncate max-w-[120px]">MONOLITH OVERCOAT [L]</span>
+                  <span className="truncate max-w-[140px]">MONOLITH OVERCOAT [L]</span>
                   <span>1</span>
                   <span>₹2,499</span>
-                  <span className="font-bold">₹2,499</span>
+                  <span className="font-bold text-black">₹2,499</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="truncate max-w-[120px]">RAW EDGE HOODIE [M]</span>
+                  <span className="truncate max-w-[140px]">RAW EDGE HOODIE [M]</span>
                   <span>1</span>
                   <span>₹1,899</span>
-                  <span className="font-bold">₹1,899</span>
+                  <span className="font-bold text-black">₹1,899</span>
                 </div>
               </div>
 
               {/* Totals */}
-              <div className="text-[11px] space-y-1 pb-2 border-b border-dashed border-neutral-400">
-                <div className="flex justify-between text-neutral-600">
+              <div className="text-xs font-semibold text-neutral-700 space-y-1 pb-2 border-b border-dashed border-neutral-400">
+                <div className="flex justify-between">
                   <span>Subtotal (2 items):</span>
                   <span>₹4,398</span>
                 </div>
-                <div className="flex justify-between text-neutral-600">
+                <div className="flex justify-between">
                   <span>CGST (2.5%) + SGST (2.5%):</span>
                   <span>₹220</span>
                 </div>
@@ -859,21 +859,21 @@ export const StoreSettingsManager: React.FC<StoreSettingsManagerProps> = ({
                   <span>NET TOTAL:</span>
                   <span>₹4,398</span>
                 </div>
-                <div className="flex justify-between text-[10px] text-neutral-600">
+                <div className="flex justify-between text-[11px] font-semibold text-neutral-700">
                   <span>Payment Mode:</span>
-                  <span className="font-bold">UPI / GOOGLE PAY</span>
+                  <span className="font-bold text-black">UPI / GOOGLE PAY</span>
                 </div>
               </div>
 
               {/* Receipt Footer */}
-              <div className="text-center text-[9px] text-neutral-600 space-y-1 pt-1">
+              <div className="text-center text-[11px] font-semibold text-neutral-700 space-y-1 pt-1">
                 <p>{profile.receiptFooter}</p>
                 {profile.returnExchangePolicy && (
-                  <p className="font-bold uppercase text-[8px] text-neutral-800">
+                  <p className="font-bold uppercase text-[10px] text-black">
                     Policy: {profile.returnExchangePolicy}
                   </p>
                 )}
-                <p className="text-[8px] text-neutral-400 pt-1">
+                <p className="text-[10px] font-semibold text-neutral-600 pt-1">
                   *** THANK YOU — VISIT AGAIN ***
                 </p>
               </div>

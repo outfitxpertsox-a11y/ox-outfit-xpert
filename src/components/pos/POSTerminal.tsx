@@ -124,6 +124,9 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
   const [customerPhone, setCustomerPhone] = useState('');
   const [discountPercent, setDiscountPercent] = useState<number>(0);
   const [flatDiscountINR, setFlatDiscountINR] = useState<number>(0);
+  const [isManualTotalOpen, setIsManualTotalOpen] = useState(false);
+  const [manualTotalInput, setManualTotalInput] = useState<string>('');
+  const [confirmedManualTotalINR, setConfirmedManualTotalINR] = useState<number | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<POSTransaction['paymentMethod']>('CASH');
   const [cashTendered, setCashTendered] = useState<string>('');
 
@@ -351,6 +354,9 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
       setCustomerPhone('');
       setDiscountPercent(0);
       setFlatDiscountINR(0);
+      setConfirmedManualTotalINR(null);
+      setManualTotalInput('');
+      setIsManualTotalOpen(false);
       setCashTendered('');
       setErrorMessage(null);
     }
@@ -361,14 +367,52 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
     return billItems.reduce((sum, item) => sum + item.totalINR, 0);
   }, [billItems]);
 
+  // Reset manual confirmed total automatically if bill becomes empty
+  useEffect(() => {
+    if (billItems.length === 0 && (confirmedManualTotalINR !== null || isManualTotalOpen)) {
+      setConfirmedManualTotalINR(null);
+      setManualTotalInput('');
+      setIsManualTotalOpen(false);
+    }
+  }, [billItems.length, confirmedManualTotalINR, isManualTotalOpen]);
+
   const totalDiscountINR = useMemo(() => {
+    if (confirmedManualTotalINR !== null && rawSubtotalINR > 0) {
+      const clampedTotal = Math.min(rawSubtotalINR, Math.max(0, Math.round(confirmedManualTotalINR)));
+      return Math.max(0, rawSubtotalINR - clampedTotal);
+    }
     if (discountPercent > 0) {
       return Math.round((rawSubtotalINR * discountPercent) / 100);
     }
     return Math.min(rawSubtotalINR, flatDiscountINR);
-  }, [rawSubtotalINR, discountPercent, flatDiscountINR]);
+  }, [rawSubtotalINR, discountPercent, flatDiscountINR, confirmedManualTotalINR]);
 
   const finalPayableINR = Math.max(0, rawSubtotalINR - totalDiscountINR);
+
+  const handleApplyManualTotal = () => {
+    if (rawSubtotalINR <= 0) return;
+    const trimmed = manualTotalInput.trim();
+    if (!trimmed) {
+      setConfirmedManualTotalINR(null);
+      setFlatDiscountINR(0);
+      setIsManualTotalOpen(false);
+      return;
+    }
+    const parsed = Math.round(parseFloat(trimmed));
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > rawSubtotalINR) return;
+    const computedDiscount = Math.max(0, rawSubtotalINR - parsed);
+    setDiscountPercent(0);
+    setFlatDiscountINR(computedDiscount);
+    setConfirmedManualTotalINR(parsed);
+    setIsManualTotalOpen(false);
+  };
+
+  const handleClearManualTotal = () => {
+    setConfirmedManualTotalINR(null);
+    setFlatDiscountINR(0);
+    setManualTotalInput('');
+    setIsManualTotalOpen(false);
+  };
 
   // Approximate 5% apparel GST inclusive display for receipt compliance
   const estimatedTaxINR = Math.round((finalPayableINR * 5) / 105);
@@ -451,6 +495,9 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
       setCustomerPhone('');
       setDiscountPercent(0);
       setFlatDiscountINR(0);
+      setConfirmedManualTotalINR(null);
+      setManualTotalInput('');
+      setIsManualTotalOpen(false);
       setCashTendered('');
     } catch (err: any) {
       console.error('[POS Transaction Error]', err);
@@ -950,6 +997,9 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
                     onClick={() => {
                       setDiscountPercent(discountPercent === pct ? 0 : pct);
                       setFlatDiscountINR(0);
+                      setConfirmedManualTotalINR(null);
+                      setManualTotalInput('');
+                      setIsManualTotalOpen(false);
                     }}
                     className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold transition-colors ${
                       discountPercent === pct
@@ -1117,6 +1167,142 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
                 </>
               )}
             </button>
+
+            {/* Manual Confirmed Total Button & Inline Entry (Bottom) */}
+            {isManualTotalOpen ? (
+              <div className="bg-white border border-neutral-300 rounded p-2.5 space-y-2 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <label className="text-[10px] font-mono font-bold text-neutral-700 uppercase tracking-wider">
+                    Confirmed Billing Total (₹)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setIsManualTotalOpen(false)}
+                    className="text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                    aria-label="Close manual total editor"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1">
+                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-neutral-500">
+                      ₹
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={rawSubtotalINR}
+                      autoFocus
+                      placeholder={`${rawSubtotalINR}`}
+                      value={manualTotalInput}
+                      onChange={(e) => setManualTotalInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleApplyManualTotal();
+                        } else if (e.key === 'Escape') {
+                          setIsManualTotalOpen(false);
+                        }
+                      }}
+                      className="w-full pl-6 pr-2 py-1.5 border border-neutral-300 rounded text-sm font-mono font-bold text-neutral-900 focus:outline-none focus:border-black"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={
+                      manualTotalInput.trim() !== '' &&
+                      (!Number.isFinite(parseFloat(manualTotalInput)) ||
+                        parseFloat(manualTotalInput) < 0 ||
+                        Math.round(parseFloat(manualTotalInput)) > rawSubtotalINR)
+                    }
+                    onClick={handleApplyManualTotal}
+                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-mono text-xs font-bold uppercase tracking-wider rounded transition-colors cursor-pointer"
+                  >
+                    Confirm
+                  </button>
+                  {confirmedManualTotalINR !== null && (
+                    <button
+                      type="button"
+                      onClick={handleClearManualTotal}
+                      className="px-2 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-700 font-mono text-xs font-semibold rounded border border-neutral-300 transition-colors cursor-pointer"
+                      title="Reset manual total"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+                {(() => {
+                  const trimmed = manualTotalInput.trim();
+                  if (!trimmed) {
+                    return (
+                      <p className="text-[10px] font-mono text-neutral-500">
+                        Subtotal: ₹{rawSubtotalINR.toLocaleString('en-IN')} — enter final confirmed amount to auto-calculate discount.
+                      </p>
+                    );
+                  }
+                  const parsed = Math.round(parseFloat(trimmed));
+                  if (!Number.isFinite(parsed) || parsed < 0) {
+                    return (
+                      <p className="text-[10px] font-mono text-red-600 font-semibold">
+                        Enter a valid non-negative amount.
+                      </p>
+                    );
+                  }
+                  if (parsed > rawSubtotalINR) {
+                    return (
+                      <p className="text-[10px] font-mono text-red-600 font-semibold">
+                        Cannot exceed subtotal (₹{rawSubtotalINR.toLocaleString('en-IN')}).
+                      </p>
+                    );
+                  }
+                  const previewDiscount = Math.max(0, rawSubtotalINR - parsed);
+                  return (
+                    <div className="flex items-center justify-between text-[11px] font-mono bg-emerald-50 border border-emerald-200 rounded px-2 py-1 text-emerald-700 font-semibold">
+                      <span>Calculated Discount:</span>
+                      <span>-₹{previewDiscount.toLocaleString('en-IN')}</span>
+                    </div>
+                  );
+                })()}
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={billItems.length === 0}
+                  onClick={() => {
+                    setManualTotalInput(
+                      confirmedManualTotalINR !== null
+                        ? String(confirmedManualTotalINR)
+                        : String(finalPayableINR)
+                    );
+                    setIsManualTotalOpen(true);
+                  }}
+                  className={`flex-1 py-2 px-3 rounded border font-mono text-[11px] font-bold uppercase tracking-wider transition-all flex items-center justify-center space-x-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    confirmedManualTotalINR !== null
+                      ? 'bg-emerald-50 border-emerald-400 text-emerald-800 hover:bg-emerald-100'
+                      : 'bg-white border-neutral-300 text-neutral-800 hover:bg-neutral-100'
+                  }`}
+                >
+                  <Tag className="w-3.5 h-3.5" />
+                  <span>
+                    {confirmedManualTotalINR !== null
+                      ? `Manual Confirmed Total: ₹${finalPayableINR.toLocaleString('en-IN')}`
+                      : 'Manual Confirmed Total'}
+                  </span>
+                </button>
+                {confirmedManualTotalINR !== null && (
+                  <button
+                    type="button"
+                    onClick={handleClearManualTotal}
+                    title="Clear manual confirmed total"
+                    className="py-2 px-2.5 rounded border border-neutral-300 bg-white hover:bg-red-50 hover:border-red-300 text-neutral-600 hover:text-red-600 transition-colors cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </aside>
       </div>

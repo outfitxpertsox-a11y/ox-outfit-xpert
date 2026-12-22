@@ -60,9 +60,11 @@ import {
   EyeOff,
   Type,
   Printer,
+  Database,
 } from 'lucide-react';
 import { StoreSettingsManager } from './StoreSettingsManager';
 import { OnlineOrderReceiptModal } from './OnlineOrderReceiptModal';
+import { BackupImportModal } from './BackupImportModal';
 import { auth } from '../lib/firebase';
 import {
   signOut,
@@ -263,6 +265,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToStore, c
   const [customerSortBy, setCustomerSortBy] = useState<'recent' | 'spent-desc' | 'orders-desc' | 'name-asc'>('recent');
   const [selectedCustomerForModal, setSelectedCustomerForModal] = useState<CustomerProfile | null>(null);
   const [printableOnlineOrder, setPrintableOnlineOrder] = useState<OrderDetails | null>(null);
+  const [isBackupImportOpen, setIsBackupImportOpen] = useState(false);
 
   // Firestore Data State
   const [products, setProducts] = useState<Product[]>([]);
@@ -1867,7 +1870,16 @@ Thank you for choosing *OX - Outfit Xpert*!`;
         </div>
 
         {/* Live Status indicator & Logout */}
-        <div className="flex items-center space-x-3">
+        <div className="flex items-center space-x-2 sm:space-x-3">
+          <button
+            type="button"
+            onClick={() => setIsBackupImportOpen(true)}
+            className="flex items-center space-x-1.5 bg-neutral-800 hover:bg-neutral-700 text-emerald-300 border border-emerald-500/30 px-3 py-1.5 rounded-lg text-xs font-mono transition-colors cursor-pointer"
+            title="Backup all website data (without images) or import from another website"
+          >
+            <Database className="w-3.5 h-3.5" />
+            <span>BACKUP &amp; IMPORT</span>
+          </button>
           <a
             href="/billing"
             className="flex items-center space-x-1.5 bg-neutral-800 hover:bg-neutral-700 text-amber-300 border border-amber-500/30 px-3 py-1.5 rounded-lg text-xs font-mono transition-colors"
@@ -1876,7 +1888,7 @@ Thank you for choosing *OX - Outfit Xpert*!`;
             <Receipt className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">STORE BILLING</span>
           </a>
-          <div className="hidden sm:flex items-center space-x-2 bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 rounded-full text-xs font-mono text-emerald-400">
+          <div className="hidden md:flex items-center space-x-2 bg-emerald-500/10 border border-emerald-500/30 px-3 py-1.5 rounded-full text-xs font-mono text-emerald-400">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             <span>FIRESTORE LIVE</span>
           </div>
@@ -7592,6 +7604,13 @@ Thank you for choosing *OX - Outfit Xpert*!`;
           onClose={() => setPrintableOnlineOrder(null)}
         />
       )}
+
+      {/* FULL WEBSITE BACKUP & IMPORT MODAL (NO IMAGES) */}
+      <BackupImportModal
+        isOpen={isBackupImportOpen}
+        onClose={() => setIsBackupImportOpen(false)}
+        onShowNotification={showNotification}
+      />
     </div>
   );
 };
