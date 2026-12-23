@@ -65,6 +65,16 @@ import { BarcodeLabelPrinter } from './BarcodeLabelPrinter';
 import { SizeExchangeManager } from './SizeExchangeManager';
 import { StoreSettingsManager } from '../StoreSettingsManager';
 import { shareReceiptImageToWhatsApp } from '../../utils/receiptImageGenerator';
+import {
+  POSCustomerRecord,
+  loadSavedPOSCustomers,
+  upsertSavedPOSCustomer,
+  mergeCustomerDirectories,
+  fetchOnlineCustomersOnce,
+  searchPOSCustomers,
+  findExactPhoneCustomer,
+  extractDigits,
+} from '../../utils/posCustomerDirectory';
 
 interface POSTerminalProps {
   products: Product[];
@@ -122,6 +132,12 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
   const [billItems, setBillItems] = useState<POSCartItem[]>([]);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
+  const [savedCustomers, setSavedCustomers] = useState<POSCustomerRecord[]>(() => loadSavedPOSCustomers());
+  const [onlineCustomers, setOnlineCustomers] = useState<POSCustomerRecord[]>([]);
+  const [activeCustomerField, setActiveCustomerField] = useState<'phone' | 'name' | null>(null);
+  const [highlightedSuggestionIdx, setHighlightedSuggestionIdx] = useState<number>(0);
+  const [customerAutoFillBadge, setCustomerAutoFillBadge] = useState<string | null>(null);
+  const customerSuggestContainerRef = useRef<HTMLDivElement>(null);
   const [discountPercent, setDiscountPercent] = useState<number>(0);
   const [flatDiscountINR, setFlatDiscountINR] = useState<number>(0);
   const [isManualTotalOpen, setIsManualTotalOpen] = useState(false);
@@ -163,6 +179,110 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
     }, 30);
     return () => unsub();
   }, []);
+
+  // Load existing online customers once per session for Store Billing auto-fill
+  useEffect(() => {
+    let active = true;
+    fetchOnlineCustomersOnce().then((list) => {
+      if (active && list.length > 0) {
+        setOnlineCustomers(list);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Merged deduplicated customer directory (local saved + live POS bills + online orders)
+  const customerDirectory = useMemo(
+    () => mergeCustomerDirectories(savedCustomers, allTransactions, onlineCustomers),
+    [savedCustomers, allTransactions, onlineCustomers]
+  );
+
+  // Live customer suggestions for Phone (5+ digits) or Name (2+ chars)
+  const customerSuggestions = useMemo(() => {
+    if (activeCustomerField === 'phone') {
+      return searchPOSCustomers(customerDirectory, customerPhone, 'phone', 6);
+    }
+    if (activeCustomerField === 'name') {
+      return searchPOSCustomers(customerDirectory, customerName, 'name', 6);
+    }
+    return [];
+  }, [activeCustomerField, customerDirectory, customerPhone, customerName]);
+
+  // Close customer suggestions dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        customerSuggestContainerRef.current &&
+        !customerSuggestContainerRef.current.contains(e.target as Node)
+      ) {
+        setActiveCustomerField(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleSelectCustomerSuggestion = (record: POSCustomerRecord) => {
+    if (record.phone) setCustomerPhone(record.phone);
+    if (record.name) setCustomerName(record.name);
+    setActiveCustomerField(null);
+    setHighlightedSuggestionIdx(0);
+    setCustomerAutoFillBadge('Auto-filled');
+  };
+
+  const handleCustomerPhoneChange = (value: string) => {
+    setCustomerPhone(value);
+    setCustomerAutoFillBadge(null);
+    setHighlightedSuggestionIdx(0);
+    setActiveCustomerField('phone');
+
+    // Auto-fill saved name automatically once a full 10-digit matching phone is entered
+    const exactMatch = findExactPhoneCustomer(customerDirectory, value);
+    if (exactMatch && !customerName.trim()) {
+      setCustomerName(exactMatch.name);
+      setCustomerAutoFillBadge('Auto-filled');
+      setActiveCustomerField(null);
+    }
+  };
+
+  const handleCustomerNameChange = (value: string) => {
+    setCustomerName(value);
+    setCustomerAutoFillBadge(null);
+    setHighlightedSuggestionIdx(0);
+    setActiveCustomerField('name');
+  };
+
+  const handleCustomerKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (customerSuggestions.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedSuggestionIdx((prev) => (prev + 1) % customerSuggestions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedSuggestionIdx((prev) =>
+        prev <= 0 ? customerSuggestions.length - 1 : prev - 1
+      );
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const chosen = customerSuggestions[highlightedSuggestionIdx] || customerSuggestions[0];
+      if (chosen) handleSelectCustomerSuggestion(chosen);
+    } else if (e.key === 'Escape') {
+      setActiveCustomerField(null);
+    }
+  };
+
+  const isUnsavedNewCustomer = useMemo(() => {
+    const cleanName = customerName.trim();
+    const cleanDigits = extractDigits(customerPhone);
+    if (cleanName.length < 2 || cleanDigits.length < 5) return false;
+    return !customerDirectory.some(
+      (c) =>
+        (cleanDigits.length >= 10 && c.local10Digits === cleanDigits.slice(-10)) ||
+        (c.phoneDigits === cleanDigits && c.name.toLowerCase() === cleanName.toLowerCase())
+    );
+  }, [customerName, customerPhone, customerDirectory]);
 
   // Calculate count of today's active bills
   const todayBillsCount = useMemo(() => {
@@ -352,6 +472,8 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
       setBillItems([]);
       setCustomerName('');
       setCustomerPhone('');
+      setCustomerAutoFillBadge(null);
+      setActiveCustomerField(null);
       setDiscountPercent(0);
       setFlatDiscountINR(0);
       setConfirmedManualTotalINR(null);
@@ -488,11 +610,20 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
         timestamp: new Date().toLocaleString('en-IN'),
       });
 
+      // Save new or updated customer details locally for instant future billing auto-fill
+      if (customerName.trim() || extractDigits(customerPhone).length >= 5) {
+        setSavedCustomers((prev) =>
+          upsertSavedPOSCustomer(prev, customerName, customerPhone, 'POS')
+        );
+      }
+
       // Reset Active Bill
       setBillItems([]);
       setSelectedPackaging({});
       setCustomerName('');
       setCustomerPhone('');
+      setCustomerAutoFillBadge(null);
+      setActiveCustomerField(null);
       setDiscountPercent(0);
       setFlatDiscountINR(0);
       setConfirmedManualTotalINR(null);
@@ -889,22 +1020,117 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
             </button>
           </div>
 
-          {/* Customer Input (Optional Quick Attachment) */}
-          <div className="p-2.5 bg-neutral-50 border-b border-neutral-200 grid grid-cols-2 gap-2 flex-shrink-0 text-xs">
-            <input
-              type="tel"
-              placeholder="Customer Phone (Optional)"
-              value={customerPhone}
-              onChange={(e) => setCustomerPhone(e.target.value)}
-              className="px-2.5 py-1.5 bg-white border border-neutral-200 rounded text-xs focus:outline-none focus:border-black font-sans"
-            />
-            <input
-              type="text"
-              placeholder="Customer Name (Optional)"
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              className="px-2.5 py-1.5 bg-white border border-neutral-200 rounded text-xs focus:outline-none focus:border-black font-sans"
-            />
+          {/* Customer Input with Instant Auto-Fill (5+ Phone Digits or Name Search) */}
+          <div
+            ref={customerSuggestContainerRef}
+            className="relative p-2.5 bg-neutral-50 border-b border-neutral-200 flex-shrink-0 text-xs space-y-1.5"
+          >
+            <div className="grid grid-cols-2 gap-2">
+              <div className="relative">
+                <input
+                  type="tel"
+                  placeholder="Customer Phone (Optional)"
+                  value={customerPhone}
+                  onFocus={() => setActiveCustomerField('phone')}
+                  onChange={(e) => handleCustomerPhoneChange(e.target.value)}
+                  onKeyDown={handleCustomerKeyDown}
+                  autoComplete="off"
+                  className="w-full px-2.5 py-1.5 bg-white border border-neutral-200 rounded text-xs focus:outline-none focus:border-black font-sans"
+                />
+              </div>
+              <div className="relative">
+                <input
+                  type="text"
+                  placeholder="Customer Name (Optional)"
+                  value={customerName}
+                  onFocus={() => setActiveCustomerField('name')}
+                  onChange={(e) => handleCustomerNameChange(e.target.value)}
+                  onKeyDown={handleCustomerKeyDown}
+                  autoComplete="off"
+                  className="w-full px-2.5 py-1.5 bg-white border border-neutral-200 rounded text-xs focus:outline-none focus:border-black font-sans"
+                />
+              </div>
+            </div>
+
+            {/* Subtle Auto-Fill / New Customer Save Indicator */}
+            {customerAutoFillBadge && (
+              <div className="flex items-center justify-between text-[10px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-2 py-0.5">
+                <span className="flex items-center space-x-1 font-semibold">
+                  <Check className="w-3 h-3" />
+                  <span>{customerAutoFillBadge}: existing customer loaded</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomerPhone('');
+                    setCustomerName('');
+                    setCustomerAutoFillBadge(null);
+                  }}
+                  className="text-neutral-500 hover:text-neutral-900 font-semibold cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+
+            {!customerAutoFillBadge && isUnsavedNewCustomer && (
+              <div className="flex items-center justify-between text-[10px] font-mono text-neutral-600 bg-white border border-neutral-200 rounded px-2 py-0.5">
+                <span>New customer — auto-saves on billing</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSavedCustomers((prev) =>
+                      upsertSavedPOSCustomer(prev, customerName, customerPhone, 'SAVED')
+                    );
+                    setCustomerAutoFillBadge('Saved');
+                  }}
+                  className="text-emerald-700 hover:text-emerald-900 font-bold uppercase tracking-wider cursor-pointer"
+                >
+                  Save Now
+                </button>
+              </div>
+            )}
+
+            {/* Instant Customer Suggestions Dropdown */}
+            {customerSuggestions.length > 0 && (
+              <div className="absolute left-2.5 right-2.5 top-full mt-0.5 z-40 bg-white border border-neutral-300 rounded-lg shadow-xl overflow-hidden">
+                <div className="px-2.5 py-1 bg-neutral-900 text-neutral-300 text-[9px] font-mono font-semibold uppercase tracking-wider flex items-center justify-between">
+                  <span>Matching Customers ({customerSuggestions.length})</span>
+                  <span>Click or Enter to fill</span>
+                </div>
+                <div className="max-h-44 overflow-y-auto divide-y divide-neutral-100">
+                  {customerSuggestions.map((cust, idx) => (
+                    <button
+                      key={cust.key}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        handleSelectCustomerSuggestion(cust);
+                      }}
+                      className={`w-full px-2.5 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        idx === highlightedSuggestionIdx
+                          ? 'bg-neutral-100 text-black'
+                          : 'bg-white hover:bg-neutral-50 text-neutral-800'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-neutral-900 truncate flex items-center space-x-1.5">
+                          <User className="w-3 h-3 text-neutral-500 shrink-0" />
+                          <span>{cust.name || 'Saved Customer'}</span>
+                        </div>
+                        <div className="text-[11px] font-mono font-semibold text-neutral-600 flex items-center space-x-1 mt-0.5">
+                          <Phone className="w-2.5 h-2.5 text-neutral-400 shrink-0" />
+                          <span>{cust.phone || 'No phone'}</span>
+                        </div>
+                      </div>
+                      <span className="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded bg-neutral-100 border border-neutral-200 text-neutral-600 shrink-0">
+                        {cust.visits} {cust.visits === 1 ? 'bill' : 'bills'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Error Banner */}
@@ -1364,75 +1590,87 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div
             id="ox-printable-pos-receipt"
-            className={`bg-white rounded-lg shadow-2xl ${
-              storeProfile.receiptPaperWidth === '58mm'
-                ? 'ox-receipt-58mm max-w-[300px]'
-                : storeProfile.receiptPaperWidth === 'custom'
-                ? 'ox-receipt-custom max-w-md'
-                : 'ox-receipt-80mm max-w-md'
-            } w-full p-5 space-y-4 animate-in zoom-in-95 duration-200`}
-            style={
-              storeProfile.receiptPaperWidth === 'custom' && storeProfile.customReceiptWidthMM
-                ? ({ '--ox-receipt-width': `${Math.max(40, Math.min(120, storeProfile.customReceiptWidthMM))}mm` } as React.CSSProperties)
-                : undefined
-            }
+            className="ox-receipt-100x150 bg-white rounded-lg shadow-2xl max-w-[390px] w-full p-5 space-y-3.5 animate-in zoom-in-95 duration-200"
           >
-            <div className="text-center space-y-1 pb-3 border-b border-neutral-200">
-              <div className="w-10 h-10 bg-emerald-100 rounded-full flex items-center justify-center mx-auto text-emerald-600 mb-2">
-                <Check className="w-6 h-6 stroke-[3]" />
+            <div className="text-center space-y-1 pb-2.5 border-b border-neutral-300">
+              <div className="w-9 h-9 bg-emerald-100 rounded-full flex items-center justify-center mx-auto text-emerald-600 mb-1.5 print:hidden">
+                <Check className="w-5 h-5 stroke-[3]" />
               </div>
-              <h3 className="font-serif text-lg font-bold uppercase tracking-widest text-neutral-900">
+              <h3 className="font-serif text-lg font-bold uppercase tracking-widest text-black">
                 {storeProfile.storeName || 'OX ATELIER'}
               </h3>
               {storeProfile.tagline && (
-                <p className="text-[10px] text-neutral-600 uppercase tracking-widest">
+                <p className="text-[10.5px] font-semibold text-neutral-700 uppercase tracking-widest">
                   {storeProfile.tagline}
                 </p>
               )}
-              <p className="text-[10px] text-neutral-500 max-w-xs mx-auto">
+              <p className="text-[10.5px] font-semibold text-neutral-700 max-w-xs mx-auto leading-snug">
                 {storeProfile.address}
               </p>
-              <p className="text-[10px] text-neutral-500">
+              <p className="text-[10.5px] font-semibold text-neutral-700">
                 Tel: {storeProfile.phone} • GSTIN: {storeProfile.gstin}
               </p>
-              <p className="text-[11px] font-mono text-neutral-800 font-bold uppercase tracking-widest pt-1">
+              <p className="text-[11px] font-mono text-black font-bold uppercase tracking-widest pt-1">
                 {storeProfile.receiptHeader || 'IN-STORE RETAIL RECEIPT'}
               </p>
-              <p className="text-xs font-mono font-bold text-neutral-900">
+              <p className="text-xs font-mono font-bold text-black">
                 {completedTransaction.billNumber}
               </p>
-              <p className="text-[10px] font-mono text-neutral-400">
+              <p className="text-[10.5px] font-mono font-semibold text-neutral-600">
                 {completedTransaction.timestamp}
               </p>
+              {(completedTransaction.customerName || completedTransaction.customerPhone) && (
+                <p className="text-[10.5px] font-mono font-semibold text-neutral-800 pt-0.5">
+                  {[completedTransaction.customerName, completedTransaction.customerPhone]
+                    .filter(Boolean)
+                    .join(' • ')}
+                </p>
+              )}
             </div>
 
             {/* Receipt Items */}
-            <div className="max-h-48 overflow-y-auto divide-y divide-neutral-100 text-xs font-mono">
+            <div className="ox-receipt-items max-h-48 overflow-y-auto divide-y divide-neutral-200 text-xs font-mono">
               {completedTransaction.items.map((it, idx) => (
-                <div key={idx} className="py-1.5 flex justify-between">
-                  <div className="truncate pr-2">
-                    <span>{it.product.name}</span>
-                    <span className="text-neutral-400 text-[10px] block">
+                <div key={idx} className="py-1.5 flex justify-between items-start gap-2">
+                  <div className="min-w-0 pr-2">
+                    <span className="font-semibold text-neutral-900 block leading-snug">
+                      {it.product.name}
+                    </span>
+                    <span className="text-neutral-600 text-[10.5px] font-semibold block">
                       Size: {it.selectedSize} × {it.quantity}
                     </span>
                   </div>
-                  <span className="font-bold">₹{it.totalINR.toLocaleString('en-IN')}</span>
+                  <span className="font-bold text-black shrink-0">
+                    ₹{it.totalINR.toLocaleString('en-IN')}
+                  </span>
                 </div>
               ))}
             </div>
 
             {/* Receipt Summary */}
-            <div className="bg-neutral-50 p-3 rounded space-y-1 font-mono text-xs border border-neutral-200">
-              <div className="flex justify-between font-bold text-sm text-neutral-900">
+            <div className="bg-neutral-50 p-3 rounded space-y-1 font-mono text-xs border border-neutral-300">
+              {completedTransaction.discountINR > 0 && (
+                <>
+                  <div className="flex justify-between font-semibold text-neutral-700 text-[11px]">
+                    <span>Subtotal</span>
+                    <span>₹{completedTransaction.subtotalINR.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="flex justify-between font-semibold text-emerald-700 text-[11px]">
+                    <span>Discount</span>
+                    <span>-₹{completedTransaction.discountINR.toLocaleString('en-IN')}</span>
+                  </div>
+                </>
+              )}
+              <div className="flex justify-between font-bold text-sm text-black pt-0.5">
                 <span>TOTAL PAID</span>
                 <span>₹{completedTransaction.totalINR.toLocaleString('en-IN')}</span>
               </div>
-              <div className="flex justify-between text-neutral-500 text-[11px]">
+              <div className="flex justify-between font-semibold text-neutral-700 text-[11px]">
                 <span>Payment Mode</span>
                 <span>{completedTransaction.paymentMethod}</span>
               </div>
               {completedTransaction.changeDueINR !== undefined && (
-                <div className="flex justify-between text-emerald-600 text-[11px]">
+                <div className="flex justify-between font-semibold text-emerald-700 text-[11px]">
                   <span>Change Returned</span>
                   <span>₹{completedTransaction.changeDueINR.toLocaleString('en-IN')}</span>
                 </div>
@@ -1440,10 +1678,10 @@ export const POSTerminal: React.FC<POSTerminalProps> = ({
             </div>
 
             {/* Receipt Footer & Policy */}
-            <div className="text-center text-[9px] text-neutral-500 font-mono space-y-0.5 border-t border-dashed border-neutral-200 pt-2">
+            <div className="ox-receipt-footer text-center text-[10px] font-semibold text-neutral-700 font-mono space-y-0.5 border-t border-dashed border-neutral-300 pt-2">
               <p>{storeProfile.receiptFooter}</p>
               {storeProfile.returnExchangePolicy && (
-                <p className="font-bold text-neutral-700">Policy: {storeProfile.returnExchangePolicy}</p>
+                <p className="font-bold text-black">Policy: {storeProfile.returnExchangePolicy}</p>
               )}
             </div>
 

@@ -114,20 +114,7 @@ export const OnlineOrderReceiptModal: React.FC<OnlineOrderReceiptModalProps> = (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
       <div
         id="ox-printable-pos-receipt"
-        className={`bg-white text-neutral-900 rounded-lg shadow-2xl ${
-          storeProfile.receiptPaperWidth === '58mm'
-            ? 'ox-receipt-58mm max-w-[300px]'
-            : storeProfile.receiptPaperWidth === 'custom'
-            ? 'ox-receipt-custom max-w-md'
-            : 'ox-receipt-80mm max-w-md'
-        } w-full p-5 space-y-4 animate-in zoom-in-95 duration-200 relative`}
-        style={
-          storeProfile.receiptPaperWidth === 'custom' && storeProfile.customReceiptWidthMM
-            ? ({
-                '--ox-receipt-width': `${Math.max(40, Math.min(120, storeProfile.customReceiptWidthMM))}mm`,
-              } as React.CSSProperties)
-            : undefined
-        }
+        className="ox-receipt-100x150 bg-white text-neutral-900 rounded-lg shadow-2xl max-w-[390px] w-full p-5 space-y-3.5 animate-in zoom-in-95 duration-200 relative"
       >
         <button
           type="button"
@@ -139,39 +126,39 @@ export const OnlineOrderReceiptModal: React.FC<OnlineOrderReceiptModalProps> = (
         </button>
 
         {/* Store & Order Header (Matches Store Billing Customer Bill) */}
-        <div className="text-center space-y-1 pb-3 border-b border-neutral-200">
-          <div className="w-10 h-10 bg-emerald-100 rounded-full flex items-center justify-center mx-auto text-emerald-600 mb-2">
-            <Check className="w-6 h-6 stroke-[3]" />
+        <div className="text-center space-y-1 pb-2.5 border-b border-neutral-300">
+          <div className="w-9 h-9 bg-emerald-100 rounded-full flex items-center justify-center mx-auto text-emerald-600 mb-1.5 print:hidden">
+            <Check className="w-5 h-5 stroke-[3]" />
           </div>
-          <h3 className="font-serif text-lg font-bold uppercase tracking-widest text-neutral-900">
+          <h3 className="font-serif text-lg font-bold uppercase tracking-widest text-black">
             {storeProfile.storeName || 'OX ATELIER'}
           </h3>
           {storeProfile.tagline && (
-            <p className="text-[10px] text-neutral-600 uppercase tracking-widest">
+            <p className="text-[10.5px] font-semibold text-neutral-700 uppercase tracking-widest">
               {storeProfile.tagline}
             </p>
           )}
-          <p className="text-[10px] text-neutral-500 max-w-xs mx-auto">
+          <p className="text-[10.5px] font-semibold text-neutral-700 max-w-xs mx-auto leading-snug">
             {storeProfile.address}
           </p>
-          <p className="text-[10px] text-neutral-500">
+          <p className="text-[10.5px] font-semibold text-neutral-700">
             Tel: {storeProfile.phone} • GSTIN: {storeProfile.gstin}
           </p>
-          <p className="text-[11px] font-mono text-neutral-800 font-bold uppercase tracking-widest pt-1">
+          <p className="text-[11px] font-mono text-black font-bold uppercase tracking-widest pt-1">
             ONLINE ORDER RECEIPT
           </p>
-          <p className="text-xs font-mono font-bold text-neutral-900">
+          <p className="text-xs font-mono font-bold text-black">
             {receiptData.billNumber}
           </p>
-          <p className="text-[10px] font-mono text-neutral-400">
+          <p className="text-[10.5px] font-mono font-semibold text-neutral-600">
             {receiptData.timestamp}
           </p>
-          <div className="pt-1 text-[10px] font-mono text-neutral-700 space-y-0.5">
-            <p className="font-bold text-neutral-900">
+          <div className="pt-1 text-[10.5px] font-mono text-neutral-800 space-y-0.5">
+            <p className="font-semibold text-neutral-900">
               {[order.customerName, order.phone].filter(Boolean).join(' • ')}
             </p>
             {receiptData.fullAddress && (
-              <p className="text-[9.5px] text-neutral-500 leading-snug max-w-xs mx-auto">
+              <p className="text-[10px] font-semibold text-neutral-700 leading-snug max-w-xs mx-auto">
                 {receiptData.fullAddress}
               </p>
             )}
@@ -179,17 +166,19 @@ export const OnlineOrderReceiptModal: React.FC<OnlineOrderReceiptModalProps> = (
         </div>
 
         {/* Receipt Items */}
-        <div className="max-h-56 overflow-y-auto divide-y divide-neutral-100 text-xs font-mono">
+        <div className="ox-receipt-items max-h-56 overflow-y-auto divide-y divide-neutral-200 text-xs font-mono">
           {receiptData.items.map((it, idx) => (
-            <div key={idx} className="py-1.5 flex justify-between">
-              <div className="truncate pr-2">
-                <span className="text-neutral-900">{it.product.name}</span>
-                <span className="text-neutral-400 text-[10px] block">
+            <div key={idx} className="py-1.5 flex justify-between items-start gap-2">
+              <div className="min-w-0 pr-2">
+                <span className="font-semibold text-neutral-900 block leading-snug">
+                  {it.product.name}
+                </span>
+                <span className="text-neutral-600 text-[10.5px] font-semibold block">
                   Size: {it.selectedSize} × {it.quantity}
                   {it.selectedColor ? ` • ${it.selectedColor}` : ''}
                 </span>
               </div>
-              <span className="font-bold text-neutral-900 shrink-0">
+              <span className="font-bold text-black shrink-0">
                 ₹{it.totalINR.toLocaleString('en-IN')}
               </span>
             </div>
@@ -197,20 +186,20 @@ export const OnlineOrderReceiptModal: React.FC<OnlineOrderReceiptModalProps> = (
         </div>
 
         {/* Receipt Summary */}
-        <div className="bg-neutral-50 p-3 rounded space-y-1 font-mono text-xs border border-neutral-200">
+        <div className="bg-neutral-50 p-3 rounded space-y-1 font-mono text-xs border border-neutral-300">
           {(receiptData.discountINR > 0 || receiptData.shippingINR > 0) && (
-            <div className="flex justify-between text-neutral-600 text-[11px]">
+            <div className="flex justify-between font-semibold text-neutral-700 text-[11px]">
               <span>Subtotal</span>
               <span>₹{receiptData.subtotalINR.toLocaleString('en-IN')}</span>
             </div>
           )}
           {receiptData.discountINR > 0 && (
-            <div className="flex justify-between text-emerald-700 text-[11px]">
+            <div className="flex justify-between font-semibold text-emerald-700 text-[11px]">
               <span>Discount Applied</span>
               <span>-₹{receiptData.discountINR.toLocaleString('en-IN')}</span>
             </div>
           )}
-          <div className="flex justify-between text-neutral-500 text-[11px]">
+          <div className="flex justify-between font-semibold text-neutral-700 text-[11px]">
             <span>Delivery</span>
             <span>
               {receiptData.shippingINR > 0
@@ -218,21 +207,21 @@ export const OnlineOrderReceiptModal: React.FC<OnlineOrderReceiptModalProps> = (
                 : 'FREE'}
             </span>
           </div>
-          <div className="flex justify-between font-bold text-sm text-neutral-900 pt-1 border-t border-neutral-200">
+          <div className="flex justify-between font-bold text-sm text-black pt-1 border-t border-neutral-300">
             <span>TOTAL PAID</span>
             <span>₹{receiptData.totalINR.toLocaleString('en-IN')}</span>
           </div>
-          <div className="flex justify-between text-neutral-500 text-[11px]">
+          <div className="flex justify-between font-semibold text-neutral-700 text-[11px]">
             <span>Payment Mode</span>
             <span>{receiptData.paymentMethod}</span>
           </div>
         </div>
 
         {/* Receipt Footer & Policy */}
-        <div className="text-center text-[9px] text-neutral-500 font-mono space-y-0.5 border-t border-dashed border-neutral-200 pt-2">
+        <div className="ox-receipt-footer text-center text-[10px] font-semibold text-neutral-700 font-mono space-y-0.5 border-t border-dashed border-neutral-300 pt-2">
           <p>{storeProfile.receiptFooter}</p>
           {storeProfile.returnExchangePolicy && (
-            <p className="font-bold text-neutral-700">Policy: {storeProfile.returnExchangePolicy}</p>
+            <p className="font-bold text-black">Policy: {storeProfile.returnExchangePolicy}</p>
           )}
         </div>
 

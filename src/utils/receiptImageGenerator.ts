@@ -133,10 +133,10 @@ export async function generateReceiptImageBlob(
     ? `Policy: ${storeProfile.returnExchangePolicy.trim()}`
     : '';
 
-  mCtx.font = `400 10.5px ${FONT_FAMILY}`;
+  mCtx.font = `600 10.5px ${FONT_FAMILY}`;
   const addressLines = address ? wrapTextLines(mCtx, address, 320) : [];
 
-  mCtx.font = `400 10px ${FONT_FAMILY}`;
+  mCtx.font = `600 10.5px ${FONT_FAMILY}`;
   const telLines = telGstinLine ? wrapTextLines(mCtx, telGstinLine, contentWidth) : [];
   const customerInfoParts: string[] = [];
   if (receipt.customerName?.trim()) customerInfoParts.push(receipt.customerName.trim());
@@ -147,7 +147,7 @@ export async function generateReceiptImageBlob(
     : [];
 
   // Measure line items (allow multi-line product names without truncation)
-  mCtx.font = `400 12px ${FONT_FAMILY}`;
+  mCtx.font = `600 12px ${FONT_FAMILY}`;
   const measuredItems = receipt.items.map((item) => {
     const priceText = `₹${item.totalINR.toLocaleString('en-IN')}`;
     const nameLines = wrapTextLines(mCtx, item.product.name || 'Garment', contentWidth - 90);
@@ -160,7 +160,7 @@ export async function generateReceiptImageBlob(
     };
   });
 
-  mCtx.font = `400 10px ${FONT_FAMILY}`;
+  mCtx.font = `600 10px ${FONT_FAMILY}`;
   const footerLines = receiptFooter ? wrapTextLines(mCtx, receiptFooter, contentWidth) : [];
 
   mCtx.font = `700 10px ${FONT_FAMILY}`;
@@ -249,8 +249,8 @@ export async function generateReceiptImageBlob(
 
   // Tagline
   if (tagline) {
-    ctx.fillStyle = '#525252';
-    ctx.font = `400 10.5px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#404040';
+    ctx.font = `600 10.5px ${FONT_FAMILY}`;
     drawTrackedCenteredText(ctx, tagline, centerX, y, 1.4);
     y += 18;
   }
@@ -258,8 +258,8 @@ export async function generateReceiptImageBlob(
   // Address
   if (addressLines.length > 0) {
     y += 6;
-    ctx.fillStyle = '#737373';
-    ctx.font = `400 10.5px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#404040';
+    ctx.font = `600 10.5px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     for (const line of addressLines) {
       ctx.fillText(line, centerX, y);
@@ -270,8 +270,8 @@ export async function generateReceiptImageBlob(
   // Tel & GSTIN
   if (telLines.length > 0) {
     y += 4;
-    ctx.fillStyle = '#737373';
-    ctx.font = `400 10px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#404040';
+    ctx.font = `600 10.5px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     for (const line of telLines) {
       ctx.fillText(line, centerX, y);
@@ -281,36 +281,36 @@ export async function generateReceiptImageBlob(
 
   // Receipt Header (TAX INVOICE / CASH MEMO)
   y += 10;
-  ctx.fillStyle = '#262626';
+  ctx.fillStyle = '#171717';
   ctx.font = `700 11px ${FONT_FAMILY}`;
   drawTrackedCenteredText(ctx, receiptHeader, centerX, y, 1.3);
   y += 18;
 
   // Bill Number
-  ctx.fillStyle = '#171717';
+  ctx.fillStyle = '#000000';
   ctx.font = `700 12.5px ${FONT_FAMILY}`;
   ctx.textAlign = 'center';
   ctx.fillText(receipt.billNumber, centerX, y);
   y += 19;
 
   // Timestamp
-  ctx.fillStyle = '#a3a3a3';
-  ctx.font = `400 10px ${FONT_FAMILY}`;
+  ctx.fillStyle = '#525252';
+  ctx.font = `600 10.5px ${FONT_FAMILY}`;
   ctx.textAlign = 'center';
   ctx.fillText(receipt.timestamp, centerX, y);
   y += 17;
 
   // Optional Customer Name / Phone / Delivery Address
   if (customerLine) {
-    ctx.fillStyle = '#404040';
+    ctx.fillStyle = '#262626';
     ctx.font = `600 10.5px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     ctx.fillText(customerLine, centerX, y);
     y += 16;
   }
   if (customerAddressLines.length > 0) {
-    ctx.fillStyle = '#737373';
-    ctx.font = `400 9.5px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#404040';
+    ctx.font = `600 10px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     for (const line of customerAddressLines) {
       ctx.fillText(line, centerX, y);
@@ -334,21 +334,21 @@ export async function generateReceiptImageBlob(
   measuredItems.forEach((item, idx) => {
     const itemTop = y + 6;
     ctx.fillStyle = '#171717';
-    ctx.font = `400 12px ${FONT_FAMILY}`;
+    ctx.font = `600 12px ${FONT_FAMILY}`;
     ctx.textAlign = 'left';
     item.nameLines.forEach((line, lineIdx) => {
       ctx.fillText(line, padX, itemTop + lineIdx * 16);
     });
 
     // Price right-aligned with first line
-    ctx.fillStyle = '#171717';
+    ctx.fillStyle = '#000000';
     ctx.font = `700 12px ${FONT_FAMILY}`;
     ctx.textAlign = 'right';
     ctx.fillText(item.priceText, logicalWidth - padX, itemTop);
 
     // Size × Qty
-    ctx.fillStyle = '#a3a3a3';
-    ctx.font = `400 10px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#525252';
+    ctx.font = `600 10.5px ${FONT_FAMILY}`;
     ctx.textAlign = 'left';
     ctx.fillText(item.sizeText, padX, itemTop + item.nameLines.length * 16 + 2);
 
@@ -356,7 +356,7 @@ export async function generateReceiptImageBlob(
 
     // Subtle divider between items
     if (idx < measuredItems.length - 1) {
-      ctx.strokeStyle = '#f5f5f5';
+      ctx.strokeStyle = '#e5e5e5';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(padX, y);
@@ -371,7 +371,7 @@ export async function generateReceiptImageBlob(
   drawRoundedRect(ctx, padX, y, contentWidth, summaryBoxHeight, 6);
   ctx.fillStyle = '#fafafa';
   ctx.fill();
-  ctx.strokeStyle = '#e5e5e5';
+  ctx.strokeStyle = '#d4d4d4';
   ctx.lineWidth = 1;
   ctx.stroke();
 
@@ -380,7 +380,7 @@ export async function generateReceiptImageBlob(
   const boxRight = logicalWidth - padX - 14;
 
   // TOTAL PAID
-  ctx.fillStyle = '#171717';
+  ctx.fillStyle = '#000000';
   ctx.font = `700 14.5px ${FONT_FAMILY}`;
   ctx.textAlign = 'left';
   ctx.fillText('TOTAL PAID', boxLeft, boxY);
@@ -390,8 +390,8 @@ export async function generateReceiptImageBlob(
 
   // Discount (if applied)
   if (receipt.discountINR > 0) {
-    ctx.fillStyle = '#059669';
-    ctx.font = `500 11px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#047857';
+    ctx.font = `600 11px ${FONT_FAMILY}`;
     ctx.textAlign = 'left';
     ctx.fillText('Discount Applied', boxLeft, boxY);
     ctx.textAlign = 'right';
@@ -401,8 +401,8 @@ export async function generateReceiptImageBlob(
 
   // Shipping / Delivery (for online orders)
   if (receipt.shippingINR !== undefined) {
-    ctx.fillStyle = '#737373';
-    ctx.font = `400 11px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#404040';
+    ctx.font = `600 11px ${FONT_FAMILY}`;
     ctx.textAlign = 'left';
     ctx.fillText('Delivery', boxLeft, boxY);
     ctx.textAlign = 'right';
@@ -415,8 +415,8 @@ export async function generateReceiptImageBlob(
   }
 
   // Payment Mode
-  ctx.fillStyle = '#737373';
-  ctx.font = `400 11px ${FONT_FAMILY}`;
+  ctx.fillStyle = '#404040';
+  ctx.font = `600 11px ${FONT_FAMILY}`;
   ctx.textAlign = 'left';
   ctx.fillText('Payment Mode', boxLeft, boxY);
   ctx.textAlign = 'right';
@@ -425,8 +425,8 @@ export async function generateReceiptImageBlob(
 
   // Change Returned
   if (receipt.changeDueINR !== undefined) {
-    ctx.fillStyle = '#059669';
-    ctx.font = `400 11px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#047857';
+    ctx.font = `600 11px ${FONT_FAMILY}`;
     ctx.textAlign = 'left';
     ctx.fillText('Change Returned', boxLeft, boxY);
     ctx.textAlign = 'right';
@@ -437,7 +437,7 @@ export async function generateReceiptImageBlob(
 
   // 5. Dashed Divider
   ctx.save();
-  ctx.strokeStyle = '#e5e5e5';
+  ctx.strokeStyle = '#d4d4d4';
   ctx.lineWidth = 1;
   ctx.setLineDash([4, 3]);
   ctx.beginPath();
@@ -450,8 +450,8 @@ export async function generateReceiptImageBlob(
 
   // 6. Footer & Exchange Policy
   if (footerLines.length > 0) {
-    ctx.fillStyle = '#737373';
-    ctx.font = `400 10px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#404040';
+    ctx.font = `600 10px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     for (const line of footerLines) {
       ctx.fillText(line, centerX, y);
@@ -461,7 +461,7 @@ export async function generateReceiptImageBlob(
   }
 
   if (policyLines.length > 0) {
-    ctx.fillStyle = '#404040';
+    ctx.fillStyle = '#171717';
     ctx.font = `700 10px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
     for (const line of policyLines) {

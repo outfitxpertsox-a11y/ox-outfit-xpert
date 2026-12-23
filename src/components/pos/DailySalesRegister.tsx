@@ -711,9 +711,9 @@ export const DailySalesRegister: React.FC<DailySalesRegisterProps> = ({
             </div>
 
             {/* Printable Receipt Body */}
-            <div id="ox-printable-pos-receipt" className="flex-1 overflow-y-auto p-6 space-y-4 font-mono text-xs text-neutral-900 bg-white">
+            <div id="ox-printable-pos-receipt" className="ox-receipt-100x150 flex-1 overflow-y-auto p-6 space-y-4 font-mono text-xs text-neutral-900 bg-white">
               {selectedArchived && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-[11px] text-red-800 space-y-0.5">
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-[11px] font-semibold text-red-800 space-y-0.5">
                   <div className="font-bold uppercase">ARCHIVED / VOIDED BILL RECORD</div>
                   <div>Reason: {selectedParsed.meta.archiveReason || 'Archived by Admin'}</div>
                 </div>
@@ -721,25 +721,25 @@ export const DailySalesRegister: React.FC<DailySalesRegisterProps> = ({
 
               {/* Store Identity */}
               <div className="text-center pb-3 border-b border-neutral-300 space-y-1">
-                <h3 className="font-serif text-xl font-bold uppercase tracking-widest text-neutral-900">
+                <h3 className="font-serif text-xl font-bold uppercase tracking-widest text-black">
                   {storeProfile.storeName || 'OX ATELIER'}
                 </h3>
                 {storeProfile.tagline && (
-                  <p className="text-[11px] text-neutral-600 uppercase tracking-widest">
+                  <p className="text-[11px] font-semibold text-neutral-700 uppercase tracking-widest">
                     {storeProfile.tagline}
                   </p>
                 )}
-                <p className="text-[10px] text-neutral-500 max-w-sm mx-auto">
+                <p className="text-[10.5px] font-semibold text-neutral-700 max-w-sm mx-auto leading-snug">
                   {storeProfile.address}
                 </p>
-                <p className="text-[10px] text-neutral-500">
+                <p className="text-[10.5px] font-semibold text-neutral-700">
                   Ph: {storeProfile.phone} • {storeProfile.email}
                 </p>
-                <p className="text-[10px] text-neutral-800 font-bold">
+                <p className="text-[10.5px] text-neutral-900 font-bold">
                   GSTIN: {storeProfile.gstin}
                 </p>
                 <div className="pt-1">
-                  <span className="inline-block border border-neutral-900 px-2 py-0.5 text-[9px] font-bold uppercase">
+                  <span className="inline-block border border-neutral-900 px-2 py-0.5 text-[9.5px] font-bold uppercase text-black">
                     {storeProfile.receiptHeader || 'TAX INVOICE / CASH MEMO'}
                   </span>
                 </div>
@@ -748,20 +748,20 @@ export const DailySalesRegister: React.FC<DailySalesRegisterProps> = ({
               {/* Bill & Customer Metadata */}
               <div className="grid grid-cols-2 gap-2 text-[11px] py-1 border-b border-neutral-200">
                 <div>
-                  <span className="text-neutral-400 block text-[10px] uppercase">Invoice No:</span>
-                  <span className="font-bold text-neutral-900">{liveSelectedBill.billNumber}</span>
+                  <span className="text-neutral-600 font-semibold block text-[10px] uppercase">Invoice No:</span>
+                  <span className="font-bold text-black">{liveSelectedBill.billNumber}</span>
                 </div>
                 <div className="text-right">
-                  <span className="text-neutral-400 block text-[10px] uppercase">Date & Time:</span>
-                  <span className="font-medium text-neutral-900">{formatDateTime(liveSelectedBill.timestamp)}</span>
+                  <span className="text-neutral-600 font-semibold block text-[10px] uppercase">Date & Time:</span>
+                  <span className="font-semibold text-neutral-900">{formatDateTime(liveSelectedBill.timestamp)}</span>
                 </div>
                 <div>
-                  <span className="text-neutral-400 block text-[10px] uppercase">Cashier:</span>
-                  <span className="text-neutral-800">{liveSelectedBill.cashierName || 'Store Cashier'}</span>
+                  <span className="text-neutral-600 font-semibold block text-[10px] uppercase">Cashier:</span>
+                  <span className="font-semibold text-neutral-800">{liveSelectedBill.cashierName || 'Store Cashier'}</span>
                 </div>
                 <div className="text-right">
-                  <span className="text-neutral-400 block text-[10px] uppercase">Customer:</span>
-                  <span className="text-neutral-800">
+                  <span className="text-neutral-600 font-semibold block text-[10px] uppercase">Customer:</span>
+                  <span className="font-semibold text-neutral-800">
                     {selectedCustomer.customerName || 'Walk-in Guest'}
                     {selectedCustomer.customerPhone ? ` (${selectedCustomer.customerPhone})` : ''}
                   </span>
@@ -769,32 +769,32 @@ export const DailySalesRegister: React.FC<DailySalesRegisterProps> = ({
               </div>
 
               {/* Garment Line Items Table */}
-              <div>
+              <div className="ox-receipt-items">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="border-b border-neutral-300 text-neutral-500 text-[10px] uppercase">
-                      <th className="py-1.5 text-left">Item Description</th>
-                      <th className="py-1.5 text-center">Size</th>
-                      <th className="py-1.5 text-center">Qty</th>
-                      <th className="py-1.5 text-right">Price</th>
-                      <th className="py-1.5 text-right">Total</th>
+                    <tr className="border-b border-neutral-300 text-neutral-700 font-semibold text-[10px] uppercase">
+                      <th className="py-1.5 text-left font-semibold">Item Description</th>
+                      <th className="py-1.5 text-center font-semibold">Size</th>
+                      <th className="py-1.5 text-center font-semibold">Qty</th>
+                      <th className="py-1.5 text-right font-semibold">Price</th>
+                      <th className="py-1.5 text-right font-semibold">Total</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-neutral-100">
+                  <tbody className="divide-y divide-neutral-200">
                     {liveSelectedBill.items.map((item, idx) => (
                       <tr key={idx} className="py-1.5">
                         <td className="py-2 pr-2">
                           <span className="font-semibold block text-neutral-900">{item.product?.name}</span>
                           {item.sku && (
-                            <span className="text-[9px] text-neutral-400 block font-mono">
+                            <span className="text-[9.5px] font-semibold text-neutral-600 block font-mono">
                               SKU: {item.sku}
                             </span>
                           )}
                         </td>
-                        <td className="py-2 text-center text-neutral-700 font-bold">{item.selectedSize}</td>
-                        <td className="py-2 text-center text-neutral-700">{item.quantity}</td>
-                        <td className="py-2 text-right text-neutral-700">₹{item.unitPriceINR?.toLocaleString('en-IN')}</td>
-                        <td className="py-2 text-right font-bold text-neutral-900">₹{item.totalINR?.toLocaleString('en-IN')}</td>
+                        <td className="py-2 text-center text-neutral-800 font-semibold">{item.selectedSize}</td>
+                        <td className="py-2 text-center text-neutral-800 font-semibold">{item.quantity}</td>
+                        <td className="py-2 text-right text-neutral-800 font-semibold">₹{item.unitPriceINR?.toLocaleString('en-IN')}</td>
+                        <td className="py-2 text-right font-bold text-black">₹{item.totalINR?.toLocaleString('en-IN')}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -802,41 +802,41 @@ export const DailySalesRegister: React.FC<DailySalesRegisterProps> = ({
               </div>
 
               {/* Financial Calculation Breakdown */}
-              <div className="border-t border-neutral-300 pt-3 space-y-1.5 text-xs bg-neutral-50 p-3 rounded-lg border border-neutral-200">
-                <div className="flex justify-between text-neutral-600">
+              <div className="border-t border-neutral-300 pt-3 space-y-1.5 text-xs bg-neutral-50 p-3 rounded-lg border border-neutral-300">
+                <div className="flex justify-between font-semibold text-neutral-700">
                   <span>Subtotal ({liveSelectedBill.itemCount} items):</span>
                   <span>₹{liveSelectedBill.subtotalINR?.toLocaleString('en-IN')}</span>
                 </div>
 
                 {liveSelectedBill.discountINR > 0 && (
-                  <div className="flex justify-between text-emerald-600">
+                  <div className="flex justify-between font-semibold text-emerald-700">
                     <span>Discount Applied:</span>
                     <span>-₹{liveSelectedBill.discountINR?.toLocaleString('en-IN')}</span>
                   </div>
                 )}
 
-                <div className="flex justify-between text-neutral-600">
+                <div className="flex justify-between font-semibold text-neutral-700">
                   <span>CGST (2.5%) + SGST (2.5%):</span>
                   <span>₹{liveSelectedBill.taxINR?.toLocaleString('en-IN')}</span>
                 </div>
 
-                <div className="flex justify-between text-sm font-bold text-neutral-900 pt-1 border-t border-neutral-300">
+                <div className="flex justify-between text-sm font-bold text-black pt-1 border-t border-neutral-300">
                   <span>NET PAYABLE TOTAL:</span>
                   <span>₹{liveSelectedBill.totalINR?.toLocaleString('en-IN')}</span>
                 </div>
               </div>
 
               {/* Payment Details */}
-              <div className="p-3 bg-neutral-100 rounded-lg text-xs space-y-1 border border-neutral-200">
+              <div className="p-3 bg-neutral-100 rounded-lg text-xs space-y-1 border border-neutral-300">
                 <div className="flex justify-between items-center">
-                  <span className="text-neutral-500 font-semibold uppercase text-[10px]">Payment Method:</span>
-                  <span className="font-bold text-neutral-900 uppercase px-2 py-0.5 bg-white border border-neutral-300 rounded text-[11px]">
+                  <span className="text-neutral-700 font-semibold uppercase text-[10px]">Payment Method:</span>
+                  <span className="font-bold text-black uppercase px-2 py-0.5 bg-white border border-neutral-300 rounded text-[11px]">
                     {liveSelectedBill.paymentMethod}
                   </span>
                 </div>
 
                 {liveSelectedBill.amountTenderedINR !== undefined && (
-                  <div className="flex justify-between text-neutral-600 text-[11px]">
+                  <div className="flex justify-between font-semibold text-neutral-700 text-[11px]">
                     <span>Amount Tendered:</span>
                     <span>₹{liveSelectedBill.amountTenderedINR.toLocaleString('en-IN')}</span>
                   </div>
@@ -849,16 +849,16 @@ export const DailySalesRegister: React.FC<DailySalesRegisterProps> = ({
                   </div>
                 )}
 
-                <div className="flex justify-between text-neutral-500 text-[10px] pt-1">
+                <div className="flex justify-between font-semibold text-neutral-700 text-[10.5px] pt-1">
                   <span>Transaction Status:</span>
-                  <span className={`font-bold uppercase ${selectedArchived ? 'text-red-600' : 'text-emerald-600'}`}>
+                  <span className={`font-bold uppercase ${selectedArchived ? 'text-red-600' : 'text-emerald-700'}`}>
                     {selectedArchived ? 'ARCHIVED / VOIDED' : liveSelectedBill.status}
                   </span>
                 </div>
               </div>
 
               {selectedParsed.meta.audit && selectedParsed.meta.audit.length > 0 && (
-                <div className="p-3 bg-amber-50/60 border border-amber-200 rounded-lg text-[10px] space-y-1">
+                <div className="p-3 bg-amber-50/60 border border-amber-200 rounded-lg text-[10px] space-y-1 print:hidden">
                   <div className="flex items-center space-x-1 font-bold text-amber-900 uppercase">
                     <History className="w-3 h-3" />
                     <span>Audit Trail</span>
@@ -872,14 +872,14 @@ export const DailySalesRegister: React.FC<DailySalesRegisterProps> = ({
               )}
 
               {/* Receipt Footer Message */}
-              <div className="text-center pt-2 text-[10px] text-neutral-500 space-y-0.5 border-t border-dashed border-neutral-300">
+              <div className="ox-receipt-footer text-center pt-2 text-[10px] font-semibold text-neutral-700 space-y-0.5 border-t border-dashed border-neutral-300">
                 <p>{storeProfile.receiptFooter}</p>
                 {storeProfile.returnExchangePolicy && (
-                  <p className="font-bold text-[9px] text-neutral-700">
+                  <p className="font-bold text-[9.5px] text-black">
                     Policy: {storeProfile.returnExchangePolicy}
                   </p>
                 )}
-                <p className="font-mono text-[9px] text-neutral-400">*** REPRINT COPY (ORIGINAL PAID) ***</p>
+                <p className="font-mono text-[9px] font-semibold text-neutral-600">*** REPRINT COPY (ORIGINAL PAID) ***</p>
               </div>
             </div>
 
